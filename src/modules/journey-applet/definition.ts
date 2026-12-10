@@ -151,7 +151,7 @@ export const journeyApplet: WorkTypeDefinition = {
   relayBoard: true,
   teams: true,
   itemNoun: 'journey',
-  labels: { assignee: 'SME creator', owner: 'SME reviewer', group: 'Chapter', due: 'Closure due', accountable: 'Steward' },
+  labels: { assignee: 'SME creator', owner: 'SME reviewer', group: 'Chapter', due: 'Review closure due', delay: 'Review delay', accountable: 'Steward' },
   categoryLabels: { queue: 'Not started', active: 'Being worked', review: 'In review', feedback: 'Changes asked', approved: 'Review closed', done: 'Done', hold: 'Paused' },
   importRoles: { assignee: 'sme-creator', owner: 'sme-reviewer' },
   developerHandoff: { after: 'closed', role: 'developer', label: 'Developer' },
@@ -195,7 +195,7 @@ export const journeyApplet: WorkTypeDefinition = {
     { key: 'submittedHalf', label: 'Submitted in', type: 'select', options: HALF_DAYS, halfOf: 'submittedAt', source: 'data', editableBy: [] },
     { key: 'daysTaken', label: 'Days taken', type: 'number', source: 'data', editableBy: [], computed: true },
     { key: 'reviewDate', label: 'Review date', type: 'date', source: 'data', editableBy: ['OWNER', 'manageFields'] },
-    { key: 'dueAt', label: 'Closure due', type: 'date', source: 'core', editableBy: [], computed: true },
+    { key: 'dueAt', label: 'Review closure due', type: 'date', source: 'core', editableBy: [], computed: true },
     { key: 'needsVideoReplacement', label: 'Needs video replacement', type: 'select', options: ['Yes', 'No'], source: 'data', editableBy: ['manageFields'] },
     { key: 'subtopic', label: 'Subtopic', type: 'text', source: 'data', editableBy: [], computed: true },
     { key: 'cmsUrl', label: 'UAT CMS journey', type: 'url', source: 'data', editableBy: ['ASSIGNEE', 'OWNER', 'manageFields'], linkLabel: 'Open CMS' },
@@ -230,35 +230,32 @@ export const journeyApplet: WorkTypeDefinition = {
     { key: 'assignee', label: 'SME creator' },
     { key: 'owner', label: 'SME reviewer' },
     { key: 'status', label: 'Stage' },
-    { key: 'dueAt', label: 'Closure due' },
+    { key: 'dueAt', label: 'Review closure due' },
   ],
   table: {
-    // After Name: SME creator, Creation stage, Status, SME reviewer, Steward, Developer; then the rest.
-    order: ['assignee', 'creationStage', 'status', 'owner', 'teamOwner', 'developer'],
+    // After Name: SME creator, Flow, Creation stage, Status, SME reviewer, Steward, Developer; then the rest.
+    // No Review state and no Final status: the Status column says both, and "Final status: Closed" on a journey in a design stage misled.
+    order: ['assignee', 'flow', 'creationStage', 'status', 'owner', 'teamOwner', 'developer'],
     extra: [
+      { field: 'flow', label: 'Flow' },
       { field: 'creationStage', label: 'Creation stage' },
       { field: 'teamOwner', label: 'Steward' },
       { field: 'developer', label: 'Developer' },
       { field: 'pickedUpAt', label: 'Picked up' },
       { field: 'submittedAt', label: 'Submitted for review' },
       { field: 'daysTaken', label: 'Days taken' },
-      { field: 'reviewState', label: 'Review state' },
       { field: 'reviewDate', label: 'Review date' },
-      { field: 'finalStatus', label: 'Final status' },
     ],
   },
 
   sortOrder: data => Number(String(data.subtopic ?? '').replace(/\D/g, '')) * 100 + (Number(data.journeyNo) || 0),
 
   view: (item, mod) => {
+    // Closed is the relay flow's last step (ready from content); every stage after it is the dashboard flow.
     const part = journeyPart(mod, item.status);
-    const label = mod.statuses.find(s => s.key === item.status)?.label ?? item.status;
-    const submitted = part !== 'not_started' && part !== 'creating';
-    const reviewClosed = part === 'closed' || part === 'after' || part === 'done';
     return {
       creationStage: typeof item.data.creationStage === 'string' ? item.data.creationStage : 'Not started',
-      reviewState: reviewClosed ? 'Closed' : submitted ? label : '',
-      finalStatus: reviewClosed ? 'Closed' : 'In progress',
+      flow: part === 'after' || part === 'done' ? 'Dashboard' : 'Relay',
     };
   },
 

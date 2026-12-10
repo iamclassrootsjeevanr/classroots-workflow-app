@@ -374,7 +374,7 @@ export default async function ItemPage({ params }: { params: Promise<{ workType:
               </dd>
               <dt className="text-muted">{dueLabel}</dt>
               <dd>{formatDate(item.dueAt, tz) || '—'}</dd>
-              <dt className="text-muted">Delay</dt>
+              <dt className="text-muted">{mod.labels?.delay ?? 'Delay'}</dt>
               <dd>
                 <Delay days={delay} finished={Boolean(item.completedAt) || (mod.dueEndsAt === 'approved' && Boolean(item.approvedAt))} />
               </dd>

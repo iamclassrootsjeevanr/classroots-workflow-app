@@ -254,7 +254,7 @@ export type WorkTypeDefinition = {
   /** Singular noun for one item, e.g. "journey". */
   itemNoun: string;
   /** Column / field names shown in the UI for this work type. */
-  labels?: { assignee?: string; owner?: string; group?: string; due?: string; /** Teams: the coordinator who owns the item's completion. */ accountable?: string };
+  labels?: { assignee?: string; owner?: string; group?: string; due?: string; /** The Delay column, when the due date is for one part of the work only (Journey: the review). */ delay?: string; /** Teams: the coordinator who owns the item's completion. */ accountable?: string };
   /** What each status category is called in this work type's KPI tiles (defaults are journey words). */
   categoryLabels?: Partial<Record<StatusCategory, string>>;
   /**

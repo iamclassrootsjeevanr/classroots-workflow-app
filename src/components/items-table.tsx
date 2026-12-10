@@ -39,7 +39,7 @@ type Props = {
   /** Work type keys whose item pages the viewer may open; others render as plain text. Default: all. */
   linkable?: ReadonlySet<string>;
   /** Column names for this work type (mixed lists keep the defaults). */
-  labels?: { assignee?: string; owner?: string; due?: string };
+  labels?: { assignee?: string; owner?: string; due?: string; delay?: string };
   /** Hide default columns / add data columns (from the work type definition). */
   table?: WorkTypeDefinition['table'];
   /**
@@ -63,6 +63,7 @@ export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people
   const assigneeLabel = labels?.assignee ?? 'Developer';
   const ownerLabel = labels?.owner ?? 'SME';
   const dueLabel = labels?.due ?? 'Expected';
+  const delayLabel = labels?.delay ?? 'Delay';
   const anyActions = Boolean(fieldEdits?.size || deletable?.size);
   const hide = new Set(table?.hide ?? []);
   const allExtra = table?.extra ?? [];
@@ -255,7 +256,7 @@ export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people
               ))}
               {showUpdated && <th>Last update</th>}
               {showExpected && <th>{dueLabel}</th>}
-              {showDelay && <th>Delay</th>}
+              {showDelay && <th>{delayLabel}</th>}
               <th data-nofilter="">Links</th>
               {anyActions && <th className="pin-end" data-nofilter="">Actions</th>}
             </tr>
