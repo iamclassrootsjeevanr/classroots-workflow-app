@@ -35,17 +35,20 @@ const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeri
 export default async function VersionsPage({ params, searchParams }: { params: Promise<{ workType: string }>; searchParams: Promise<{ view?: string }> }) {
   const { workType: key } = await params;
   const { view } = await searchParams;
-  const { user, access, wtAccess, mod, wt, items: lite, scope, can, tz, editable } = await loadWorkTypePage(key);
+  const { user, access, wtAccess, mod, wt, items: lite, scope, can, tz, editable, ownOnly } = await loadWorkTypePage(key);
   if (!mod.groupSummary) notFound();
   const [all, versions] = await Promise.all([loadItems({ workTypeKeys: [key], where: scope, level: 'groups' }), mod.versions ? loadVersionOptions(wt.id) : Promise.resolve([])]);
   const people = can('assign') && editable ? await assignablePeople(lite, [key]) : undefined;
 
   const chapters = mod.teams ? await chapterList(wt.id, all, user.id, wtAccess.groupKeys) : null;
-  const mine = Boolean(chapters) && view === 'mine';
+  // A person who sees everything picks all chapters or their own. A person who sees only their own data (`all` holds only their
+  // journeys) gets no choice: the chapters their journeys are in, and the ones they steer.
+  const mine = Boolean(chapters) && !ownOnly && view === 'mine';
+  const shownCodes = !chapters ? null : ownOnly ? chapters.involved : mine ? chapters.mine : null;
   const items = mine ? all.filter(i => i.groupKey && chapters!.mine.has(i.groupKey)) : all;
-  const rows = chapters ? chapters.rows.filter(r => !mine || chapters.mine.has(r.code)) : [];
+  const rows = chapters ? chapters.rows.filter(r => !shownCodes || shownCodes.has(r.code)) : [];
   // Journey: what the relay recorded for each chapter before its journeys exist here (the chapter read, the scopes).
-  const relay = mod.relayBoard && chapters ? (await relayProgress(wt.id)).filter(r => !mine || chapters.mine.has(r.code)) : [];
+  const relay = mod.relayBoard && chapters ? (await relayProgress(wt.id)).filter(r => !shownCodes || shownCodes.has(r.code)) : [];
   const groupLabel = mod.groupSummary.label;
   // APK Testing: a version is a work item, so its name opens the version page.
   const versionId = new Map(mod.storage === 'apk' ? lite.map(i => [i.externalKey, i.id]) : []);
@@ -66,13 +69,17 @@ export default async function VersionsPage({ params, searchParams }: { params: P
       {chapters && (
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <nav className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" aria-label={`${groupLabel}s shown`}>
-              {tab(`/w/${key}/versions`, `All ${groupLabel.toLowerCase()}s`, !mine)}
-              {tab(`/w/${key}/versions?view=mine`, `My ${groupLabel.toLowerCase()}s`, mine)}
-            </nav>
+            {ownOnly ? (
+              <span />
+            ) : (
+              <nav className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" aria-label={`${groupLabel}s shown`}>
+                {tab(`/w/${key}/versions`, `All ${groupLabel.toLowerCase()}s`, !mine)}
+                {tab(`/w/${key}/versions?view=mine`, `My ${groupLabel.toLowerCase()}s`, mine)}
+              </nav>
+            )}
             {canAdd && <AddChapterForm workTypeId={wt.id} known={chapters.known} stewards={access.isAdmin ? chapters.coordinators : undefined} example={mod.keyExample?.slice(0, 6)} />}
           </div>
-          <Card title={mine ? `My ${groupLabel.toLowerCase()}s` : `${groupLabel}s and their stewards`} description={`The steward owns the ${groupLabel.toLowerCase()}: every ${mod.itemNoun} in it is theirs to see through. A ${mod.itemNoun} given to another team’s creator is owned by that team’s steward.`} className="mb-5">
+          <Card title={mine || ownOnly ? `My ${groupLabel.toLowerCase()}s` : `${groupLabel}s and their stewards`} description={`The steward owns the ${groupLabel.toLowerCase()}: every ${mod.itemNoun} in it is theirs to see through. A ${mod.itemNoun} given to another team’s creator is owned by that team’s steward.`} className="mb-5">
             {rows.length ? (
               <Sheet maxHeight="50vh">
                 <table className="sheet">
@@ -120,7 +127,7 @@ export default async function VersionsPage({ params, searchParams }: { params: P
                 </table>
               </Sheet>
             ) : (
-              <Empty>{mine ? `You have no ${groupLabel.toLowerCase()}s yet.` : `No ${groupLabel.toLowerCase()}s yet.`}</Empty>
+              <Empty>{mine || ownOnly ? `You have no ${groupLabel.toLowerCase()}s yet.` : `No ${groupLabel.toLowerCase()}s yet.`}</Empty>
             )}
           </Card>
         </>
@@ -238,6 +245,8 @@ export default async function VersionsPage({ params, searchParams }: { params: P
     const isAdmin = access.isAdmin;
     return {
       mine: mineSet,
+      /** For a person who sees only their own data: the chapters their journeys are in (`list` is theirs alone), and the ones they steer. */
+      involved: new Set<string>([...list.map(i => i.groupKey).filter((g): g is string => Boolean(g)), ...codes.filter(c => stewards.get(`${workTypeId}:${c}`)?.some(s => s.userId === me))]),
       known: reference.filter(c => !steered.includes(c.code) && hasChapterName(c.code, c.title)),
       coordinators: coordinators.map(u => ({ id: u.id, name: u.name ?? u.email ?? '?' })),
       rows: codes.map(code => {

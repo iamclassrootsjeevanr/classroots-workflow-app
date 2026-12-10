@@ -156,11 +156,11 @@ export function RoleForm({
                 {(Object.keys(PAGE_FIELD) as PageKey[]).filter(p => p !== 'board' || flows.some(f => f.relayBoard)).map(p => (
                   <Checkbox
                     key={p}
-                    checked={Boolean(v[PAGE_FIELD[p]]) && (p !== 'export' || v.pageReports)}
-                    disabled={p === 'export' && !v.pageReports}
+                    checked={Boolean(v[PAGE_FIELD[p]]) && (p !== 'export' || v.pageReports) && (p !== 'board' || v.dataScope === 'ALL')}
+                    disabled={(p === 'export' && !v.pageReports) || (p === 'board' && v.dataScope !== 'ALL')}
                     onChange={on => setV({ ...v, [PAGE_FIELD[p]]: on })}
                     label={PAGE_LABELS[p]}
-                    help={p === 'export' && !v.pageReports ? 'Needs Reports' : p === 'board' ? 'The Relay board tab. Without it the tab is hidden.' : undefined}
+                    help={p === 'export' && !v.pageReports ? 'Needs Reports' : p === 'board' ? (v.dataScope === 'ALL' ? 'The Relay board tab. Without it the tab is hidden.' : 'Needs Everything data') : undefined}
                   />
                 ))}
               </OptionList>

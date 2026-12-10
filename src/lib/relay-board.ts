@@ -1,23 +1,16 @@
 /**
- * The relay board: who holds which journey at which creation stage, and how long it has sat there. Pure (no DB).
- * Rows are people, columns are creation stages; stage 5 splits by the relay's publish status. Journeys not started are
- * grouped by grade ("G7 x3") instead of listed.
+ * The relay board: who holds which journey at which step of the relay flow, and how long it has sat there. Pure (no DB).
+ * Rows are people; columns are the steps of the relay flow (Not started to Ready from content: `journeyFlows`), the same steps
+ * as the Overview's cards, so a column's count and its card's count are the same journeys. Journeys not started are grouped by
+ * grade ("G7 x3") instead of listed. A journey in the dashboard flow (design standardization and after) is not on the board.
  */
-import { CREATION_STAGES } from './journey';
+export type BoardColumn = { key: string; label: string };
 
-export type BoardColumnKey = 'new' | 'spine' | 'script' | 'build' | 'ship' | 'review' | 'ready';
-export const BOARD_COLUMNS: { key: BoardColumnKey; label: string }[] = [
-  { key: 'new', label: 'Not started' },
-  { key: 'spine', label: '3a · Spine' },
-  { key: 'script', label: '3b · Script' },
-  { key: 'build', label: '4 · Build' },
-  { key: 'ship', label: '5 · No status' },
-  { key: 'review', label: '5 · Review / corrections' },
-  { key: 'ready', label: 'Ready' },
-];
+/** The step whose journeys are counted per grade, not listed. */
+export const GROUPED_STEP = 'todo';
 
-/** The relay's publish status shown as a letter on a chip: r = up for review, c = corrections. */
-export const PUBLISH_MARK: Record<string, 'r' | 'c'> = { up_for_review: 'r', corrections_wip: 'c' };
+/** A short mark on a chip in a step that holds two Creation stages (Spine and script): which of the two. */
+export const STAGE_MARK: Record<string, string> = { '3a · Spine': '3a', '3b · Script': '3b' };
 
 export type BoardInput = {
   id: string;
@@ -25,19 +18,17 @@ export type BoardInput = {
   key: string;
   personId: string | null;
   personName: string | null;
-  /** The dashboard's Creation stage ("4 · Build", "Published") or empty. */
-  creationStage: string | null;
-  /** The relay's latest publish status (up_for_review, corrections_wip, ready_from_content) or null. */
-  publishStatus: string | null;
+  /** The step of the relay flow the journey is at. Null = not on the board (it is in the dashboard flow). */
+  column: string | null;
+  /** Shown after the days on the chip ("3a"), or null. */
+  mark?: string | null;
   /** When the journey entered its current state (latest relay event, else the pick-up date). */
   since: Date | null;
-  /** The review is closed or the journey is published: it leaves the board. */
-  finished: boolean;
 };
 
-export type BoardChip = { id: string; key: string; days: number | null; tone: 'fresh' | 'mid' | 'old' | 'none'; mark: 'r' | 'c' | null };
+export type BoardChip = { id: string; key: string; days: number | null; tone: 'fresh' | 'mid' | 'old' | 'none'; mark: string | null };
 export type BoardCell = { chips: BoardChip[]; /** Not-started journeys: count per grade, e.g. G7 x3. */ groups: { label: string; count: number }[] };
-export type BoardRow = { personId: string | null; name: string; cells: Record<BoardColumnKey, BoardCell>; total: number };
+export type BoardRow = { personId: string | null; name: string; cells: Record<string, BoardCell>; total: number };
 
 const DAY_MS = 86_400_000;
 export const FRESH_DAYS = 2;
@@ -54,33 +45,19 @@ export const gradeLabel = (key: string): string => {
   return m ? `G${m[1]}` : 'Other';
 };
 
-/** The column a journey sits in. Null = not on the board (finished). */
-export function columnOf(i: Pick<BoardInput, 'creationStage' | 'publishStatus' | 'finished'>): BoardColumnKey | null {
-  if (i.finished) return null;
-  if (i.publishStatus === 'ready_from_content' || i.creationStage === 'Published') return 'ready';
-  const stage = CREATION_STAGES.find(s => s === i.creationStage);
-  if (stage === '3a · Spine') return 'spine';
-  if (stage === '3b · Script') return 'script';
-  if (stage === '4 · Build') return 'build';
-  if (stage === '5 · Ship') return i.publishStatus && PUBLISH_MARK[i.publishStatus] ? 'review' : 'ship';
-  return 'new';
-}
-
-const emptyCells = (): Record<BoardColumnKey, BoardCell> =>
-  Object.fromEntries(BOARD_COLUMNS.map(c => [c.key, { chips: [], groups: [] } as BoardCell])) as Record<BoardColumnKey, BoardCell>;
+const emptyCells = (columns: readonly BoardColumn[]): Record<string, BoardCell> => Object.fromEntries(columns.map(c => [c.key, { chips: [], groups: [] } as BoardCell]));
 
 /** Group journeys into one row per person, oldest chip first in each cell. People sort by name; nobody-assigned goes last. */
-export function buildBoard(inputs: BoardInput[], now: Date): BoardRow[] {
+export function buildBoard(inputs: BoardInput[], columns: readonly BoardColumn[], now: Date): BoardRow[] {
   const rows = new Map<string, BoardRow>();
   for (const i of inputs) {
-    const col = columnOf(i);
-    if (!col) continue;
+    if (!i.column || !columns.some(c => c.key === i.column)) continue;
     const id = i.personId ?? '';
-    const row = rows.get(id) ?? { personId: i.personId, name: i.personName ?? 'Unassigned', cells: emptyCells(), total: 0 };
+    const row = rows.get(id) ?? { personId: i.personId, name: i.personName ?? 'Unassigned', cells: emptyCells(columns), total: 0 };
     rows.set(id, row);
     row.total++;
-    const cell = row.cells[col];
-    if (col === 'new') {
+    const cell = row.cells[i.column];
+    if (i.column === GROUPED_STEP) {
       const label = gradeLabel(i.key);
       const g = cell.groups.find(x => x.label === label);
       if (g) g.count++;
@@ -88,7 +65,7 @@ export function buildBoard(inputs: BoardInput[], now: Date): BoardRow[] {
       continue;
     }
     const days = daysSince(i.since, now);
-    cell.chips.push({ id: i.id, key: i.key, days, tone: toneOf(days), mark: col === 'review' ? (PUBLISH_MARK[i.publishStatus ?? ''] ?? null) : null });
+    cell.chips.push({ id: i.id, key: i.key, days, tone: toneOf(days), mark: i.mark ?? null });
   }
   for (const r of rows.values()) {
     for (const c of Object.values(r.cells)) {
@@ -100,8 +77,8 @@ export function buildBoard(inputs: BoardInput[], now: Date): BoardRow[] {
 }
 
 /** Journeys per column across all rows, for the column headers. */
-export function columnTotals(rows: BoardRow[]): Record<BoardColumnKey, number> {
-  const t = Object.fromEntries(BOARD_COLUMNS.map(c => [c.key, 0])) as Record<BoardColumnKey, number>;
-  for (const r of rows) for (const c of BOARD_COLUMNS) t[c.key] += r.cells[c.key].chips.length + r.cells[c.key].groups.reduce((n, g) => n + g.count, 0);
+export function columnTotals(rows: BoardRow[], columns: readonly BoardColumn[]): Record<string, number> {
+  const t: Record<string, number> = Object.fromEntries(columns.map(c => [c.key, 0]));
+  for (const r of rows) for (const c of columns) t[c.key] += r.cells[c.key].chips.length + r.cells[c.key].groups.reduce((n, g) => n + g.count, 0);
   return t;
 }
