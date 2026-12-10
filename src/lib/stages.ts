@@ -139,7 +139,8 @@ export function applyStageConfig(base: WorkTypeDefinition, rows: StageRow[]): Wo
     initialStatus: entry(base.initialStatus),
     assignedStatus: entry(base.assignedStatus),
   };
-  return base.groupSummaryFor ? { ...mod, groupSummary: base.groupSummaryFor(mod) } : mod;
+  const withFlows: WorkTypeDefinition = base.flowsFor ? { ...mod, flows: base.flowsFor(mod) } : mod;
+  return base.groupSummaryFor ? { ...withFlows, groupSummary: base.groupSummaryFor(withFlows) } : withFlows;
 }
 
 /**

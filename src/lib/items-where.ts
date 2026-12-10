@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
-import type { StatusCategory, WorkTypeDefinition } from '@/modules/types';
+import type { FlowStep, StatusCategory, WorkTypeDefinition } from '@/modules/types';
+import { flowStatuses, pickedFlows, pickedSteps } from './flows';
 import { inList } from './items-url';
 import { searchWords } from './search';
 import { teamOf, teamPeople, type TeamLite } from './teams';
@@ -30,6 +31,10 @@ export type ItemsFilters = {
   view?: string;
   /** A number of days: items finished (completedAt) in the last N days, as the "Done (30 days)" tiles count. */
   done?: string;
+  /** Flow keys (a work type with flows): the items at any step of them. */
+  flow?: string;
+  /** Step keys of the flows: the items at any of them. */
+  step?: string;
 } & { [field: `f_${string}`]: string | undefined };
 
 export const NONE = 'none';
@@ -70,11 +75,27 @@ export const dataSelectFields = (mod: WorkTypeDefinition) => mod.fields.filter(f
 
 const keysOf = (mod: WorkTypeDefinition, test: (cat: StatusCategory) => boolean) => mod.statuses.filter(s => test(s.category)).map(s => s.key);
 
+/** The items at one step of a flow: its stages, narrowed by its field values where it has them. */
+function stepWhere(step: FlowStep): Prisma.WorkItemWhereInput {
+  const status = { in: step.statuses };
+  if (!step.where) return { status };
+  const path = [step.where.field];
+  return {
+    status,
+    OR: [...step.where.in.map(v => ({ data: { path, equals: v } })), ...(step.where.orNotSet ? [{ data: { path, equals: Prisma.AnyNull } }, { data: { path, equals: '' } }] : [])],
+  };
+}
+
 /** The database filter for the Items page: the same rules the page used to apply in memory, now run by Postgres. */
 export function itemsWhere(mod: WorkTypeDefinition, f: ItemsFilters, userId: string, now: Date = new Date(), teams: readonly TeamLite[] = [], bySteward?: (word: string) => Prisma.WorkItemWhereInput[]): Prisma.WorkItemWhereInput {
   const and: Prisma.WorkItemWhereInput[] = [];
   if (f.status) and.push({ status: { in: mod.statuses.map(s => s.key).filter(k => inList(k, f.status)) } });
   if (f.cat) and.push({ status: { in: keysOf(mod, c => inList(c, f.cat)) } });
+  if (f.flow) and.push({ status: { in: pickedFlows(mod.flows ?? [], f.flow).flatMap(flowStatuses) } });
+  if (f.step) {
+    const steps = pickedSteps(mod.flows ?? [], f.step).map(stepWhere);
+    and.push(steps.length ? { OR: steps } : { id: '__none__' });
+  }
   for (const p of [person('assigneeId', f.dev), person('ownerId', f.sme), person('developerId', f.developer)]) if (p) and.push(p);
   if (f.group) and.push({ groupKey: { in: list(f.group) } });
   if (f.grade) and.push({ chapter: { grade: { in: list(f.grade).map(Number).filter(Number.isFinite) } } });

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { UrlFilter } from './column-filter';
 
 export type FilterDef =
-  | { name: string; label: string; options: { value: string; label: string }[]; /** Several values at once (?name=a,b). */ multi?: boolean; /** Shown below `md` only: on wider screens the column title carries this filter. */ phoneOnly?: boolean }
+  | { name: string; label: string; options: { value: string; label: string; /** A heading above the first option of each group. */ group?: string }[]; /** Several values at once (?name=a,b). */ multi?: boolean; /** Shown below `md` only: on wider screens the column title carries this filter. */ phoneOnly?: boolean }
   | { name: string; label: string; type: 'date' | 'search' };
 
 /**

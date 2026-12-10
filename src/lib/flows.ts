@@ -1,0 +1,57 @@
+/**
+ * Flows: runs of steps a work type's items go through, each run done in one place. Journey has two: the relay's (creation and
+ * review, from not started to ready from content) and the dashboard's (design standardization to done). The Overview shows one
+ * row of cards per flow, and the list filters by flow (`?flow=`) and by step (`?step=`). Pure (no DB): the list's database filter
+ * is in `items-where.ts`.
+ */
+import type { FlowDef, FlowStep } from '@/modules/types';
+import { inList } from './items-url';
+
+type Row = { status: string; data?: Record<string, unknown> | null };
+
+/** Every stage of a flow. */
+export const flowStatuses = (flow: FlowDef): string[] => [...new Set(flow.steps.flatMap(s => s.statuses))];
+
+/** The flow a stage belongs to. */
+export const flowOfStatus = (flows: readonly FlowDef[], status: string): FlowDef | null => flows.find(f => f.steps.some(s => s.statuses.includes(status))) ?? null;
+
+/** The values of a field that the steps of a flow name: any other value counts as not set. */
+const namedValues = (flow: FlowDef, field: string) => new Set(flow.steps.flatMap(s => (s.where?.field === field ? s.where.in : [])));
+
+/** The step an item is at, with its flow. Every item of a stage in a flow is at exactly one step. */
+export function stepOf(flows: readonly FlowDef[], item: Row): { flow: FlowDef; step: FlowStep } | null {
+  for (const flow of flows) {
+    const at = flow.steps.filter(s => s.statuses.includes(item.status));
+    if (!at.length) continue;
+    let rest: FlowStep | null = null;
+    for (const step of at) {
+      if (!step.where) return { flow, step };
+      const value = item.data?.[step.where.field];
+      if (typeof value === 'string' && step.where.in.includes(value)) return { flow, step };
+      if (step.where.orNotSet && !(typeof value === 'string' && namedValues(flow, step.where.field).has(value))) rest ??= step;
+    }
+    return { flow, step: rest ?? at[0] };
+  }
+  return null;
+}
+
+export type FlowTally = { flow: FlowDef; total: number; steps: { step: FlowStep; count: number }[] };
+
+/** How many items are in each flow and at each of its steps. */
+export function flowTally(flows: readonly FlowDef[], items: readonly Row[]): FlowTally[] {
+  const counts = new Map<FlowStep, number>();
+  for (const item of items) {
+    const at = stepOf(flows, item);
+    if (at) counts.set(at.step, (counts.get(at.step) ?? 0) + 1);
+  }
+  return flows.map(flow => {
+    const steps = flow.steps.map(step => ({ step, count: counts.get(step) ?? 0 }));
+    return { flow, total: steps.reduce((n, s) => n + s.count, 0), steps };
+  });
+}
+
+/** The flows a `?flow=` value names (a comma list). */
+export const pickedFlows = (flows: readonly FlowDef[], value: string | undefined): FlowDef[] => (value ? flows.filter(f => inList(f.key, value)) : []);
+
+/** The steps a `?step=` value names (a comma list). */
+export const pickedSteps = (flows: readonly FlowDef[], value: string | undefined): FlowStep[] => (value ? flows.flatMap(f => f.steps).filter(s => inList(s.key, value)) : []);

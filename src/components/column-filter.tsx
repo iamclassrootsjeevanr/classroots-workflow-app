@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
 import { createPortal } from 'react-dom';
 
-export type FilterOption = { value: string; label: string; count?: number };
+export type FilterOption = { value: string; label: string; count?: number; /** A heading above the first option of each group (options of a group sit together). */ group?: string };
 
 type MenuProps = {
   label: string;
@@ -147,10 +147,11 @@ export function FilterMenu({ label, options, selected, onChange, variant = 'head
               </div>
             )}
             <ul className="min-h-0 flex-1 overflow-y-auto p-1" role="listbox" aria-multiselectable={!single}>
-              {shown.map(o => {
+              {shown.map((o, i) => {
                 const on = selected.includes(o.value);
                 return (
                   <li key={o.value}>
+                    {o.group && o.group !== shown[i - 1]?.group && <div className="px-2 pt-2 pb-1 text-2xs font-semibold tracking-wide text-muted uppercase">{o.group}</div>}
                     <button type="button" role="option" aria-selected={on} onClick={() => toggle(o.value)} className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2 ${on ? 'font-medium' : ''}`}>
                       <span className={`flex h-4 w-4 shrink-0 items-center justify-center border ${single ? 'rounded-full' : 'rounded'} ${on ? 'border-brand bg-brand text-white' : 'border-line bg-surface'}`}>{on && <Check size={11} strokeWidth={3} aria-hidden="true" />}</span>
                       <span className="min-w-0 flex-1 truncate" title={o.label}>

@@ -52,8 +52,8 @@ const TONE_TEXT = { ok: 'text-ok', warn: 'text-warn', bad: 'text-bad', brand: 't
 const ACCENT = { brand: 'var(--color-brand)', ok: 'var(--color-ok)', warn: 'var(--color-warn)', bad: 'var(--color-bad)', info: 'var(--color-info)', muted: 'var(--color-muted)' } as const;
 
 /** Metric tile. With `href` the whole tile opens the matching list; `icon` and `accent` give it a tinted icon chip and a top edge. */
-export function Kpi({ label, value, hint, tone, icon, accent, href }: { label: string; value: React.ReactNode; hint?: string; tone?: keyof typeof TONE_TEXT; icon?: NavIcon; accent?: keyof typeof ACCENT; href?: string }) {
-  const color = accent ? ACCENT[accent] : undefined;
+export function Kpi({ label, value, hint, tone, icon, accent, color: own, href }: { label: string; value: React.ReactNode; hint?: string; tone?: keyof typeof TONE_TEXT; icon?: NavIcon; accent?: keyof typeof ACCENT; /** A colour of its own (a stage's), in place of `accent`. */ color?: string; href?: string }) {
+  const color = own ?? (accent ? ACCENT[accent] : undefined);
   const body = (
     <>
       {color && <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px]" style={{ background: color }} />}
@@ -80,8 +80,9 @@ export function Kpi({ label, value, hint, tone, icon, accent, href }: { label: s
   );
 }
 
-export function KpiGrid({ children }: { children: React.ReactNode }) {
-  return <div className="mb-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 2xl:grid-cols-7">{children}</div>;
+/** `wide`: the number of tiles in one row on a wide screen (7 or 8); the default is 7. */
+export function KpiGrid({ children, wide = 7, className = 'mb-6' }: { children: React.ReactNode; wide?: number; className?: string }) {
+  return <div className={`${className} grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 ${wide >= 8 ? '2xl:grid-cols-8' : '2xl:grid-cols-7'}`}>{children}</div>;
 }
 
 /** Coloured status pill; the colour comes from the work type's status definition. */

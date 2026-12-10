@@ -140,7 +140,14 @@ export default async function ItemsPage({ params, searchParams }: { params: Prom
         filters={[
           { name: 'q', label: 'Search', type: 'search' },
           ...(groupNames.length ? [{ name: 'group', label: mod.labels?.group ?? 'Group', multi: true, options: groupNames.map(g => ({ value: g, label: g })) }] : []),
-          { name: 'cat', label: 'Stage', multi: true, options: stages },
+          // A work type with flows filters by flow and by step; the stage-kind filter still shows when a link set it.
+          ...(mod.flows?.length
+            ? [
+                { name: 'flow', label: 'Flow', options: mod.flows.map(f => ({ value: f.key, label: f.label })) },
+                { name: 'step', label: 'Step', multi: true, options: mod.flows.flatMap(f => f.steps.map(s => ({ value: s.key, label: s.label, group: `${f.label} flow` }))) },
+                ...(sp.cat ? [{ name: 'cat', label: 'Stage kind', multi: true, options: stages }] : []),
+              ]
+            : [{ name: 'cat', label: 'Stage', multi: true, options: stages }]),
           ...(sp.user ? [{ name: 'user', label: 'User', options: userChoices }] : []),
           ...(sp.holder ? [{ name: 'holder', label: 'Work of', options: userChoices }] : []),
           ...(doneDays(sp.done) ? [{ name: 'done', label: 'Finished in', options: [{ value: sp.done!, label: `Last ${doneDays(sp.done)} days` }] }] : []),
