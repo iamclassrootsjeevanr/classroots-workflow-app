@@ -7,6 +7,7 @@ import { feedTouched, isTouched, parseFeed, toolUnavailable, type FeedCursor, ty
 import { chapterFeedCursor, chapterFeedRows, keptChapterCursor } from '@/lib/relay-chapters';
 import { allocationEventId } from '@/lib/relay-holder';
 import { journeyNameUpdates, NAME_FEED_SOURCE, relayJourneyNames } from '@/lib/relay-names';
+import { isRelayCut, recutFollow, relayStandings, type RelayStanding } from '@/lib/relay-standing';
 import { RELAY_CUT_NOTE, relayAllocationChapters, relayCutJourneys } from '@/lib/relay-cut';
 import { relayMismatch, reopenFollow, reopenLine, reopenStanding, reviewMoves, SUBMIT_MOVES, type RelayRow } from '@/lib/relay-review';
 import { shortKey } from '@/lib/notifications-core';
@@ -45,7 +46,7 @@ const FEED_PAGES = 20;
 const FEED_LIMIT = 500;
 
 /** Where the pull stands: the feed cursor, and when every journey was last read. */
-type SyncCursor = { feed?: FeedCursor | null; fullAt?: string | null; /** Where the read of chapter and subtopic rows stands (its own cursor: it starts from the feed's first row). */ chapterFeed?: FeedCursor | null; /** Journey names: where the read of `journey_state` rows stands, and the relay's latest name per journey. */ names?: { cursor: FeedCursor; byKey: Record<string, string> } | null };
+type SyncCursor = { feed?: FeedCursor | null; fullAt?: string | null; /** Where the read of chapter and subtopic rows stands (its own cursor: it starts from the feed's first row). */ chapterFeed?: FeedCursor | null; /** Journey names: where the read of `journey_state` rows stands, and the relay's latest name per journey. */ names?: { cursor: FeedCursor; byKey: Record<string, string>; /** The relay's latest standing of each journey (state, stage, in the cut or not), from the same rows. Absent on a cursor saved before it was kept: the rows are then read again from the first. */ standing?: Record<string, RelayStanding> } | null };
 
 export type RelayReport = {
   dryRun: boolean;
@@ -81,6 +82,8 @@ export type RelayReport = {
   /** Journeys the relay cut, archived here (made by the relay, never started); `cutBack`: archived so, allocated again, restored. */
   cut?: string[];
   cutBack?: string[];
+  /** Journeys whose Creation stage went back because the relay set the stage back with no reopen (a scope done again). */
+  setBack?: { key: string; from: string; to: string }[];
   /** Journeys named from the relay (`journey_state.name`). */
   journeyNames?: { key: string; from: string; to: string }[];
   /** Chapter stewards from the relay's chapter owners: added to (and handed over from) coordinators' chapter lists. */
@@ -99,7 +102,7 @@ export type RelayReport = {
   feed?: { mode: 'feed' | 'full' | 'off'; events: number; read: number };
 };
 
-const empty = (dryRun: boolean): RelayReport => ({ dryRun, allocated: 0, created: [], assigned: [], stageChanges: [], reviewMoves: [], mismatches: [], eventsAdded: 0, unknownPeople: [], addedPeople: [], peopleIssues: [], reassigned: [], creatorDiffers: [], teamChanges: [], teamIssues: [], reopened: [], dashboardAhead: [], notOnRelay: [], stewards: [], stewardIssues: [], skipped: [], errors: [] });
+const empty = (dryRun: boolean): RelayReport => ({ dryRun, allocated: 0, created: [], assigned: [], stageChanges: [], reviewMoves: [], mismatches: [], eventsAdded: 0, unknownPeople: [], addedPeople: [], peopleIssues: [], reassigned: [], creatorDiffers: [], teamChanges: [], teamIssues: [], reopened: [], setBack: [], dashboardAhead: [], notOnRelay: [], stewards: [], stewardIssues: [], skipped: [], errors: [] });
 const stageIndex = (s: unknown) => CREATION_STAGES.findIndex(x => x === s);
 const creationStageOf = (item: { data: unknown }): string | null => {
   const v = ((item.data ?? {}) as Record<string, unknown>).creationStage;
@@ -202,7 +205,12 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
   const personFor = (email: string) => userByEmail.get(email) ?? (idsByName.get(nameFromEmail(email))?.length === 1 ? idsByName.get(nameFromEmail(email))![0] : null);
   const chapterByCode = new Map(chapters.map(c => [c.code, c.id]));
   const relayKeys = new Set(allocations.map(a => a.key));
-  if (!only) report.notOnRelay = items.filter(i => !i.archivedAt && !relayKeys.has(i.externalKey.toUpperCase()) && parseJourneyKey(i.externalKey)).map(i => i.externalKey).sort();
+  // The relay's own standing of each journey (its state rows), read before anything is decided from it. One journey's run uses what was kept.
+  const nextNames = only ? null : await readStates(client, report, saved?.names ?? null);
+  const standing: Record<string, RelayStanding> = nextNames?.standing ?? saved?.names?.standing ?? {};
+  const standingOf = (key: string) => standing[key.toUpperCase()] ?? null;
+  // A journey the relay cut, or one it does not allocate: kept here when work was started, and said so.
+  if (!only) report.notOnRelay = items.filter(i => !i.archivedAt && parseJourneyKey(i.externalKey) && (isRelayCut(standingOf(i.externalKey)) || !relayKeys.has(i.externalKey.toUpperCase()))).map(i => i.externalKey).sort();
   if (!only) await followCuts();
 
   // Someone the relay names and the dashboard lacks is added first, so this same run gives them their journeys and chapters.
@@ -422,6 +430,20 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
       if (stageIndex(before) > stageIndex(stage)) {
         // Published is this side's own step after Ship; the relay's last stage is Ship. That is the two in step, not one ahead.
         if (before === 'Published' && stage === '5 · Ship') return;
+        // Set back on the relay with no reopen (a scope done again): the Creation stage follows the relay's own state row back,
+        // unless it was changed here after that.
+        const lastHere = item ? await db.workItemEvent.findFirst({ where: { itemId: item.id, type: 'FIELD_CHANGED', field: 'creationStage', source: 'APP' }, orderBy: { at: 'desc' }, select: { at: true } }) : null;
+        const back = recutFollow({ here: typeof before === 'string' ? before : null, relayStage: stage, standing: standingOf(a.key), lastHereAt: lastHere?.at ?? null });
+        if (back) {
+          report.setBack!.push({ key: a.key, from: String(before), to: back.to });
+          if (!dryRun && item) {
+            await updateFields(ACTOR, item.id, { creationStage: back.to }, { at: await inOrder(item.id, back.at), note: back.note });
+            item = { ...item, data: { ...((item.data ?? {}) as Record<string, unknown>), creationStage: back.to } as Prisma.JsonValue };
+            byKey.set(a.key, item);
+          }
+          stageNow = back.to;
+          return;
+        }
         report.dashboardAhead.push({ key: a.key, dashboard: String(before), relay: stage });
         return;
       }
@@ -503,7 +525,7 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
   }
 
   if (!only) await nameChapters(client, report, dryRun);
-  const nextNames = only ? null : await nameJourneys(client, report, dryRun, wt.id, saved?.names ?? null);
+  if (nextNames) await nameJourneys(report, dryRun, wt.id, nextNames.byKey, saved?.names?.byKey ?? {});
 
   if (!dryRun) {
     const ok = report.errors.length === 0;
@@ -627,32 +649,45 @@ async function syncTeams(workTypeId: string, holders: { userId: string; team: st
 }
 
 /**
- * Journey names. The relay names a journey only in its `journey_state` feed rows; this reads that source alone, from where the last
- * run stopped (the first run reads it all), keeps the latest name per journey, and names the journeys that have none here. A journey
- * still carrying the relay's earlier name follows a rename; a name given here is never changed. Returns the cursor to keep.
+ * The relay's `journey_state` rows: its name and its standing for each journey. This reads that feed source alone, from where the
+ * last run stopped, and keeps the latest of each per journey. A cursor saved before standings were kept reads the rows again from
+ * the first, once. Returns what to keep, or null when the relay has no feed.
  */
-async function nameJourneys(client: RelayClient, report: RelayReport, dryRun: boolean, workTypeId: string, saved: SyncCursor['names']): Promise<SyncCursor['names']> {
+async function readStates(client: RelayClient, report: RelayReport, saved: SyncCursor['names']): Promise<NonNullable<SyncCursor['names']> | null> {
   if (!client.syncFeed) return null;
   try {
-    let cursor: FeedCursor = { ...Object.fromEntries(['allocations', 'scope_modes', 'steps', 'statuses', 'notes', 'writes'].map(s => [s, Number.MAX_SAFE_INTEGER])), [NAME_FEED_SOURCE]: saved?.cursor?.[NAME_FEED_SOURCE] ?? 0 };
+    const from = saved?.standing ? (saved.cursor?.[NAME_FEED_SOURCE] ?? 0) : 0;
+    let cursor: FeedCursor = { ...Object.fromEntries(['allocations', 'scope_modes', 'steps', 'statuses', 'notes', 'writes'].map(s => [s, Number.MAX_SAFE_INTEGER])), [NAME_FEED_SOURCE]: from };
     let byKey = { ...(saved?.byKey ?? {}) };
-    const before = { ...byKey };
+    let standing: Record<string, RelayStanding> = { ...(saved?.standing ?? {}) };
     for (let page = 0; page < 50; page++) {
       const got = parseFeed(await client.syncFeed({ after: cursor, limit: FEED_LIMIT }));
       if (!got) return null;
       byKey = relayJourneyNames(got.events, byKey);
+      standing = relayStandings(got.events, standing);
       if (Number.isInteger(got.cursor[NAME_FEED_SOURCE])) cursor = { ...cursor, [NAME_FEED_SOURCE]: got.cursor[NAME_FEED_SOURCE] };
       if (!got.more || !got.events.length) break;
     }
+    return { cursor: { [NAME_FEED_SOURCE]: cursor[NAME_FEED_SOURCE] }, byKey, standing };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (!toolUnavailable(message)) report.errors.push({ key: 'journey states', error: message });
+    return null;
+  }
+}
+
+/**
+ * Journey names from the relay's state rows: a journey with no name here takes the relay's. A journey still carrying the relay's
+ * earlier name (`before`) follows a rename; a name given here is never changed.
+ */
+async function nameJourneys(report: RelayReport, dryRun: boolean, workTypeId: string, byKey: Record<string, string>, before: Record<string, string>) {
+  try {
     const items = await db.workItem.findMany({ where: { workTypeId, archivedAt: null, parentId: null }, select: { id: true, externalKey: true, title: true } });
     const updates = journeyNameUpdates(items.map(i => ({ key: i.externalKey, title: i.title })), byKey, before);
     report.journeyNames = updates;
     if (!dryRun) for (const u of updates) await relayRename(ACTOR, items.find(i => i.externalKey === u.key)!.id, u.to);
-    return { cursor: { [NAME_FEED_SOURCE]: cursor[NAME_FEED_SOURCE] }, byKey };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    if (!toolUnavailable(message)) report.errors.push({ key: 'journey names', error: message });
-    return null;
+    report.errors.push({ key: 'journey names', error: e instanceof Error ? e.message : String(e) });
   }
 }
 

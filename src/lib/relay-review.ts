@@ -98,6 +98,9 @@ export function reopenLine(part: ReviewPart, reopen: RelayRow | null): string | 
   return `Reopened on the relay at ${relayStageLabel(reopen.stage)}. The stage here did not move.`;
 }
 
+/** True for a note that is only the reopen line: the two sides agree, and nothing is to be done until the journey is shipped again. */
+export const isReopenNoteOnly = (text: string) => /^Reopened on the relay at [^.]+\. The stage here did not move\.$/.test(text.trim());
+
 /**
  * What to do where the relay and the dashboard disagree, or null when they agree. `status` is the stage key, `part` its place in the line,
  * `reopen` a relay reopen that still stands (`reopenStanding`).

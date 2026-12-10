@@ -134,6 +134,7 @@ Your chapters come from RELAY: the chapter's owner on RELAY is its steward here,
 | User testing and QA | QA or the steward. **→ Mark done**, or raise a ticket and press **Send to creator** (content fix: the creator corrects it and the SME reviewer verifies it) or **Send to developer** (design fix: design standardization, last look, design check). After the fix the journey goes to **UAT → prod migration** again and comes back to QA. |
 
 **Watch**
+- **Cut on the relay**: a journey with this mark was left out when its subtopic was scoped again on the relay. It is kept because work was started. Open it to see the date; delete it if it is not needed.
 - **Relay board** tab (the last tab; shown only to admins and to roles with the **Relay board** page ticked in Admin → Roles: Steward, SME reviewer and QA by default, and they see every journey): every creator, each stage, days waiting, and `r` (up for review) / `c` (corrections) marks from RELAY.
 - **Reports** and **My dashboard** for overdue, stuck and workload.
 - Your **Inbox** for stuck and overdue alerts.
