@@ -31,16 +31,18 @@ export default async function RelayBoardPage({ params }: { params: Promise<{ wor
   const view = boardView(access.isAdmin, wt);
   if (!wt || !mod?.relayBoard || !view) notFound();
   // Whoever has the board sees every journey on it.
-  const { rows, total, columns } = await loadRelayBoard(key, { workTypeId: wt.workTypeId });
-  const totals = columnTotals(rows, columns);
+  const { rows, total, columns: every } = await loadRelayBoard(key, { workTypeId: wt.workTypeId });
+  const totals = columnTotals(rows, every);
   const flow = mod.flows?.find(f => f.key === 'relay');
+  // A step journeys only pass through (Ready from content) has a column only while a journey is there.
+  const columns = every.filter(c => !flow?.steps.find(s => s.key === c.key)?.passing || totals[c.key] > 0);
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">
-        One row per creator, one column per step of the relay flow{flow ? `: ${flow.steps[0]?.label.toLowerCase()} to ${flow.steps.at(-1)?.label.toLowerCase()}` : ''}. A chip is a journey with the days it has sat there
+        One row per creator, one column per step of the relay flow{columns.length ? `: ${columns[0].label.toLowerCase()} to ${columns.at(-1)!.label.toLowerCase()}` : ''}. A chip is a journey with the days it has sat there
         (<span className="text-ok">{FRESH_DAYS} or fewer</span>, <span className="text-warn">{FRESH_DAYS + 1}–{OLD_DAYS - 1}</span>, <span className="text-bad">{OLD_DAYS}+</span>).
-        <b> 3a</b> = spine, <b>3b</b> = script. A journey in the dashboard flow (design standardization and after) is not on the board.
+        <b> 3a</b> = spine, <b>3b</b> = script. When the review closes, the journey is ready from content: it goes to the dashboard flow (design standardization and after) and leaves the board.
       </p>
       {rows.length === 0 ? (
         <Empty>No journeys to show.</Empty>

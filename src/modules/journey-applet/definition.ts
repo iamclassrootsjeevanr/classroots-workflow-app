@@ -97,7 +97,7 @@ function journeyFlows(mod: WorkTypeDefinition): FlowDef[] {
       { key: 'shipped', label: 'Shipped', hint: 'stage 5, not up for review', color: '#ef6c00', kind: 'active', statuses: making, where: stage([ship, published]) },
       { key: 'review', label: 'Up for review', color: '#7e57c2', kind: 'review', statuses: keys('review') },
       { key: 'fix', label: 'In corrections', color: '#e53935', kind: 'feedback', statuses: keys('changes') },
-      { key: 'ready', label: 'Ready from content', hint: 'review closed', color: '#43a047', kind: 'approved', statuses: keys('closed') },
+      { key: 'ready', label: 'Ready from content', hint: 'review closed', color: '#43a047', kind: 'approved', statuses: keys('closed'), passing: true },
     ],
   };
   const taken = new Set(relay.steps.map(s => s.key));

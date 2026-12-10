@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowOfStatus, flowStatuses, flowTally, pickedSteps, stepOf } from '@/lib/flows';
+import { flowOfStatus, flowStatuses, flowTally, pickedSteps, shownSteps, stepOf } from '@/lib/flows';
 import { itemsWhere } from '@/lib/items-where';
 import { applyStageConfig } from '@/lib/stages';
 import { journeyApplet } from '@/modules/journey-applet/definition';
@@ -66,6 +66,17 @@ describe("Journey's two flows", () => {
     expect(d.total).toBe(3);
     expect(Object.fromEntries(r.steps.map(s => [s.step.key, s.count]))).toEqual({ todo: 1, write: 3, build: 1, shipped: 0, review: 0, fix: 1, ready: 0 });
     expect(d.steps.find(s => s.step.key === 'design_standardization')?.count).toBe(2);
+  });
+
+  it('Ready from content is a step journeys pass at once: its card shows only while a journey is there', () => {
+    expect(relay.steps.filter(s => s.passing).map(s => s.key)).toEqual(['ready']);
+    expect(dashboard.steps.some(s => s.passing)).toBe(false);
+    const cards = (items: { status: string }[]) => shownSteps(flowTally(flows, items)[0].steps).map(s => s.step.key);
+    expect(cards([{ status: 'creating' }])).toEqual(['todo', 'write', 'build', 'shipped', 'review', 'fix']);
+    expect(cards([{ status: 'closed' }])).toEqual(['todo', 'write', 'build', 'shipped', 'review', 'fix', 'ready']);
+    // It is still a step of the flow: a journey there is counted, and the list can filter on it.
+    expect(flowTally(flows, [{ status: 'closed' }])[0].total).toBe(1);
+    expect(pickedSteps(flows, 'ready')).toHaveLength(1);
   });
 
   it('a stage an admin adds falls in the flow it sits in; a skipped stage of the dashboard flow has no step', () => {

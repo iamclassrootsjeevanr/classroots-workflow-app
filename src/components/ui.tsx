@@ -80,9 +80,9 @@ export function Kpi({ label, value, hint, tone, icon, accent, color: own, href }
   );
 }
 
-/** `wide`: the number of tiles in one row on a wide screen (7 or 8); the default is 7. */
+/** `wide`: the number of tiles in one row on a wide screen (6 to 8); the default is 7. */
 export function KpiGrid({ children, wide = 7, className = 'mb-6' }: { children: React.ReactNode; wide?: number; className?: string }) {
-  return <div className={`${className} grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 ${wide >= 8 ? '2xl:grid-cols-8' : '2xl:grid-cols-7'}`}>{children}</div>;
+  return <div className={`${className} grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 ${wide >= 8 ? '2xl:grid-cols-8' : wide === 6 ? '2xl:grid-cols-6' : '2xl:grid-cols-7'}`}>{children}</div>;
 }
 
 /** Coloured status pill; the colour comes from the work type's status definition. */

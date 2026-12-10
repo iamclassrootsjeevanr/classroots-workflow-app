@@ -47,6 +47,11 @@ export type FlowStep = {
   kind: StatusCategory;
   /** The stages whose items are at this step. */
   statuses: string[];
+  /**
+   * Items do not wait at this step: they pass it at once (Journey: Ready from content, handed to design when the review closes).
+   * Its card and its board column show only while an item is there.
+   */
+  passing?: boolean;
   /** Only the items whose field (a select kept in the item's data) has one of these values; `orNotSet` also takes the items with no value. */
   where?: { field: string; in: string[]; orNotSet?: boolean };
 };

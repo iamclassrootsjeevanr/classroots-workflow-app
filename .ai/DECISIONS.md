@@ -287,3 +287,7 @@ Why: with the old name only, a journey the relay marked `ready_from_content` did
 - The gap: an admin's "Set <stage>" could put a journey straight into a design stage from creation or review. Two did on 16 and 18 Nov 2026 (`G04C05ST3J1` from Ready for review, `G06C07ST6J1` from In creation): no review date, no approved date, and the status event told the relay "ready from content" with no review closed.
 - Now (`jumpsHandoff`, `src/lib/workflow.ts`): in a work type with a developer hand-off, no move by a person goes from a stage before the hand-off stage (Journey: Closed) to a stage after it. An admin sets Closed; that stamps the review date as Close review does, and the hand-off assigns the developer and moves the journey to Design standardization. The sync and imports (system changes) already go through Closed. Inside the dashboard flow, and back out of it, an admin still sets any stage.
 - Not changed: the two journeys of November keep their data (no review date). A fix on live is Jeevan's call.
+
+## 2026-12-10 · No "Ready from content" card
+- Jeevan, 10 Dec 2026: "remove the ready from content card not required". A journey is at Closed for a moment only (the hand-off moves it to Design standardization), so the card and the Relay board column always read 0.
+- The step stays in the relay flow (`passing: true`): a journey at Closed is still counted in the flow, and `?step=ready` still filters. Its card on the Overview and its column on the Relay board show only while a journey is there (`shownSteps`), so one that is stuck at Closed is not hidden.

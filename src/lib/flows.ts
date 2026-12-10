@@ -50,6 +50,9 @@ export function flowTally(flows: readonly FlowDef[], items: readonly Row[]): Flo
   });
 }
 
+/** The steps to show as cards or columns: a step items only pass through shows while an item is there. */
+export const shownSteps = <T extends { step: FlowStep; count: number }>(steps: readonly T[]): T[] => steps.filter(s => !s.step.passing || s.count > 0);
+
 /** The flows a `?flow=` value names (a comma list). */
 export const pickedFlows = (flows: readonly FlowDef[], value: string | undefined): FlowDef[] => (value ? flows.filter(f => inList(f.key, value)) : []);
 
