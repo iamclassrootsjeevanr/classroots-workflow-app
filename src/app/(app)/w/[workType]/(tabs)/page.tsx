@@ -9,6 +9,7 @@ import { formatDuration } from '@/lib/time';
 import { peopleNames } from '@/lib/role-names';
 import { lowerLabel } from '@/lib/text';
 import { itemsUrl } from '@/lib/items-url';
+import { flowTally, shownSteps } from '@/lib/flows';
 import { WorkDoneCard } from '@/components/work-done';
 import { doneMetricsOf, metricsFor } from '@/lib/work-done';
 import { loadWorkDone } from '@/server/services/work-done';
@@ -52,6 +53,11 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const itemsHref = itemsUrl(key);
   const present = new Set(mod.statuses.map(s => s.category));
   const count = (c: StatusCategory) => d.items.filter(i => i.category === c).length;
+  // A work type with flows (Journey: the relay's steps, then the dashboard's) shows a row of cards per flow, one card per step.
+  const flows = mod.flows?.length ? flowTally(mod.flows, d.items).map(f => ({ ...f, steps: shownSteps(f.steps) })) : null;
+  const overdue = !mod.table?.hide?.includes('delay') && (
+    <Kpi label="Overdue" value={d.kpis.overdue} icon="overdue" accent={d.kpis.overdue ? 'bad' : 'ok'} tone={d.kpis.overdue ? 'bad' : 'ok'} hint={`${d.kpis.dueThisWeek} due this week`} href={itemsUrl(key, { scope: 'overdue' })} />
+  );
   // The role name, not the column title: APK Testing's column says "Tested by".
   const noun = lowerLabel(peopleNames([key]).assignee);
 
@@ -66,6 +72,41 @@ export default async function OverviewPage({ params, searchParams }: { params: P
 
   return (
     <>
+      {flows ? (
+        <>
+          <KpiGrid>
+            <Kpi label="Total" value={d.kpis.total} icon="total" accent="brand" href={itemsHref} />
+            {flows.map(f => (
+              <Kpi key={f.flow.key} label={`${f.flow.label} flow`} value={f.total} icon="active" accent="info" hint={`${f.steps.length} steps`} href={itemsUrl(key, { flow: f.flow.key })} />
+            ))}
+            {overdue}
+          </KpiGrid>
+          {flows.map(f => (
+            <section key={f.flow.key} className="mb-6" aria-label={`${f.flow.label} flow`}>
+              <div className="mb-2.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 px-0.5">
+                <h2 className="text-md font-semibold text-ink">{f.flow.label} flow</h2>
+                <span className="text-xs text-muted">{f.flow.hint}</span>
+                <Link href={itemsUrl(key, { flow: f.flow.key })} className="link ml-auto text-xs whitespace-nowrap">
+                  {f.total} {mod.itemNoun}s
+                </Link>
+              </div>
+              <KpiGrid wide={f.steps.length} className="">
+                {f.steps.map(({ step, count: n }) => (
+                  <Kpi
+                    key={step.key}
+                    label={step.label}
+                    value={n}
+                    hint={step.hint}
+                    color={step.color}
+                    tone={step.kind === 'done' && n ? 'ok' : step.kind === 'feedback' && n ? 'bad' : undefined}
+                    href={itemsUrl(key, { step: step.key })}
+                  />
+                ))}
+              </KpiGrid>
+            </section>
+          ))}
+        </>
+      ) : (
       <KpiGrid>
         <Kpi label="Total" value={d.kpis.total} icon="total" accent="brand" href={itemsHref} />
         {STAGES.filter(s => present.has(s.cat)).map(s => (
@@ -79,10 +120,9 @@ export default async function OverviewPage({ params, searchParams }: { params: P
             href={itemsUrl(key, { cat: s.cat })}
           />
         ))}
-        {!mod.table?.hide?.includes('delay') && (
-          <Kpi label="Overdue" value={d.kpis.overdue} icon="overdue" accent={d.kpis.overdue ? 'bad' : 'ok'} tone={d.kpis.overdue ? 'bad' : 'ok'} hint={`${d.kpis.dueThisWeek} due this week`} href={itemsUrl(key, { scope: 'overdue' })} />
-        )}
+        {overdue}
       </KpiGrid>
+      )}
 
       {recent.length > 0 && mod.groupSummary && (
         <Card title={`Latest ${mod.groupSummary.label}s`} actions={<Link href={`/w/${key}/versions`} className="link text-xs">All {mod.pages?.groups?.toLowerCase() ?? 'groups'}</Link>} className="mb-5">

@@ -183,13 +183,22 @@ describe('per-chapter rollup', () => {
 
 describe('tracker columns from the stage', () => {
   const view = (status: string, creationStage?: string) => base.view!({ status, data: creationStage ? { creationStage } : {} }, mod);
-  it('shows creation stage, review state and final status like the Slack list, each on its own', () => {
-    expect(view('allocated')).toEqual({ creationStage: 'Not started', reviewState: '', finalStatus: 'In progress' });
-    expect(view('creating', '4 · Build')).toEqual({ creationStage: '4 · Build', reviewState: '', finalStatus: 'In progress' });
+  it('shows the creation stage and the flow; the Status column says the rest (no Review state, no Final status)', () => {
+    expect(view('allocated')).toEqual({ creationStage: 'Not started', flow: 'Relay' });
+    expect(view('creating', '4 · Build')).toEqual({ creationStage: '4 · Build', flow: 'Relay' });
     // G05C02ST4J2: submitted while still at 3a · Spine.
-    expect(view('ready_for_review', '3a · Spine')).toEqual({ creationStage: '3a · Spine', reviewState: 'Ready for review', finalStatus: 'In progress' });
-    expect(view('changes_asked', 'Published')).toEqual({ creationStage: 'Published', reviewState: 'Changes asked', finalStatus: 'In progress' });
-    expect(view('video_replacement', 'Published')).toEqual({ creationStage: 'Published', reviewState: 'Closed', finalStatus: 'Closed' });
+    expect(view('ready_for_review', '3a · Spine')).toEqual({ creationStage: '3a · Spine', flow: 'Relay' });
+    expect(view('changes_asked', 'Published')).toEqual({ creationStage: 'Published', flow: 'Relay' });
+    // Closed is the relay flow's last step (ready from content).
+    expect(view('closed', 'Published')).toEqual({ creationStage: 'Published', flow: 'Relay' });
+    expect(view('design_standardization', 'Published')).toEqual({ creationStage: 'Published', flow: 'Dashboard' });
+    expect(view('video_replacement', 'Published')).toEqual({ creationStage: 'Published', flow: 'Dashboard' });
+    expect(view('done', 'Published')).toEqual({ creationStage: 'Published', flow: 'Dashboard' });
+  });
+  it('the list has one column per fact: no Review state or Final status, and the due date and delay are named for the review', () => {
+    const fields = base.table!.extra!.map(c => c.field);
+    expect(fields).toEqual(['flow', 'creationStage', 'teamOwner', 'developer', 'pickedUpAt', 'submittedAt', 'daysTaken', 'reviewDate']);
+    expect(base.labels).toMatchObject({ due: 'Review closure due', delay: 'Review delay' });
   });
   it('places every stage in one part of the journey', () => {
     expect(mod.statuses.map(s => journeyPart(mod, s.key))).toEqual([

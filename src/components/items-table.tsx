@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
+import { RELAY_CUT_LABEL } from '@/lib/relay-standing';
 import Link from 'next/link';
 import { getModule } from '@/modules/registry';
 import { itemsUrl, type ItemsFilter } from '@/lib/items-url';
@@ -21,6 +22,8 @@ type Props = {
   people?: PersonOption[];
   /** Journey: per item, the relay's holder of its key, with the note to show when the creator here is someone else. */
   relayHolders?: ReadonlyMap<string, RelayHolderProp & { note: string | null }>;
+  /** Journeys the relay has cut that are kept here (item ids): the row says so. */
+  relayCut?: ReadonlySet<string>;
   /** Ids of items whose developer (a handoff role) the viewer may change; those rows get a dropdown in the Developer column. */
   developerEdits?: ReadonlySet<string>;
   developerOptions?: PersonOption[];
@@ -36,7 +39,7 @@ type Props = {
   /** Work type keys whose item pages the viewer may open; others render as plain text. Default: all. */
   linkable?: ReadonlySet<string>;
   /** Column names for this work type (mixed lists keep the defaults). */
-  labels?: { assignee?: string; owner?: string; due?: string };
+  labels?: { assignee?: string; owner?: string; due?: string; delay?: string };
   /** Hide default columns / add data columns (from the work type definition). */
   table?: WorkTypeDefinition['table'];
   /**
@@ -49,7 +52,7 @@ type Props = {
 const LINK_FIELDS: Record<string, string> = { cmsUrl: 'CMS', aiTutorUrl: 'AI Tutor', buildUrl: 'Build', apkUrl: 'APK' };
 
 /** Work items with inline status changes. A table on wide screens, stacked cards on phones. */
-export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people, relayHolders, assignable, developerEdits, developerOptions, developerColor, showWorkType, showAssignee = true, groupByChapter = true, tz, empty, linkable, labels, table, columnFilters }: Props) {
+export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people, relayHolders, relayCut, assignable, developerEdits, developerOptions, developerColor, showWorkType, showAssignee = true, groupByChapter = true, tz, empty, linkable, labels, table, columnFilters }: Props) {
   if (!items.length && !columnFilters) return <Empty>{empty ?? 'Nothing here yet.'}</Empty>;
   const head = (id: string, label: string) => (
     <>
@@ -60,6 +63,7 @@ export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people
   const assigneeLabel = labels?.assignee ?? 'Developer';
   const ownerLabel = labels?.owner ?? 'SME';
   const dueLabel = labels?.due ?? 'Expected';
+  const delayLabel = labels?.delay ?? 'Delay';
   const anyActions = Boolean(fieldEdits?.size || deletable?.size);
   const hide = new Set(table?.hide ?? []);
   const allExtra = table?.extra ?? [];
@@ -129,6 +133,12 @@ export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people
     field === 'developer' && developerOptions && developerEdits?.has(it.id) ? (
       <AssignSelect compact={compact} developer color={developerColor} itemId={it.id} assigneeId={it.developerId} people={developerOptions} label="Change developer" none="Not assigned" />
     ) : null;
+  const cutMark = (it: ItemRow) =>
+    relayCut?.has(it.id) ? (
+      <span className="ml-1.5 rounded-md bg-warn-soft px-1.5 py-px align-middle text-2xs font-medium whitespace-nowrap text-warn" title="The relay cut this journey from its subtopic. It is kept here because work was started.">
+        {RELAY_CUT_LABEL}
+      </span>
+    ) : null;
   const title = (it: ItemRow, className: string) =>
     canOpen(it) ? (
       <Link href={`/w/${it.workTypeKey}/${it.id}`} className={`${className} hover:text-brand`}>
@@ -175,6 +185,7 @@ export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people
                       )}
                     </div>
                     {title(it, 'mt-0.5 block text-md leading-snug font-medium text-ink')}
+                    {cutMark(it)}
                   </div>
                   {showDelay && <span className="shrink-0 text-xs">{it.category === 'done' && !it.completedAt ? '' : <Delay days={it.delay} finished={Boolean(it.completedAt || it.handedOff)} />}</span>}
                 </div>
@@ -245,7 +256,7 @@ export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people
               ))}
               {showUpdated && <th>Last update</th>}
               {showExpected && <th>{dueLabel}</th>}
-              {showDelay && <th>Delay</th>}
+              {showDelay && <th>{delayLabel}</th>}
               <th data-nofilter="">Links</th>
               {anyActions && <th className="pin-end" data-nofilter="">Actions</th>}
             </tr>
@@ -283,6 +294,7 @@ export function ItemsTable({ items, statusOptions, fieldEdits, deletable, people
                   <td className="min-w-48">
                     <div className="max-w-[28rem] truncate" title={it.title}>
                       {title(it, 'font-medium text-ink')}
+                      {cutMark(it)}
                       {it.reviewRounds > 1 && <span className="ml-1.5 text-2xs text-muted">· {it.reviewRounds} review rounds</span>}
                     </div>
                   </td>

@@ -31,6 +31,8 @@ import { PUBLISH_LABEL, relayMismatch, reopenLine, reopenStanding } from '@/lib/
 import { relayHolderNote } from '@/lib/relay-holder';
 import { shortKey } from '@/lib/notifications-core';
 import { relayHolders } from '@/server/relay-holder';
+import { relayCutOf, relayStandingMap } from '@/server/relay-standing';
+import { RELAY_CUT_LABEL, relayCutLine } from '@/lib/relay-standing';
 import { relaySettled } from '@/server/services/relay-push';
 import { journeyPart } from '@/modules/journey-applet/definition';
 
@@ -144,6 +146,8 @@ export default async function ItemPage({ params }: { params: Promise<{ workType:
   // Reopened on the relay while in review or later here: the stage here is not moved back, so the journey says so until it is shipped again.
   const relayReopened = mod.relayBoard && !item.archivedAt ? reopenLine(journeyPart(mod, item.status), reopenStanding(relayEvents, typeof data.creationStage === 'string' ? data.creationStage : null)) : null;
   const relayNote = [relayReopened, relayPublishNote].filter(Boolean).join(' ') || null;
+  // Cut on the relay (its subtopic was scoped again without it) and kept here: the page says so.
+  const relayCut = mod.relayBoard && !item.archivedAt ? (relayCutOf([item], await relayStandingMap(item.workTypeId)).get(item.id) ?? null) : null;
   // Allocations belong to the relay: when the creator here is not its holder, say who to ask.
   const relayHolder = mod.relayBoard && !item.archivedAt ? ((await relayHolders([item.id])).get(item.id) ?? null) : null;
   const holderNote = relayHolderNote(shortKey(item.externalKey), relayHolder, item.assignee);
@@ -301,6 +305,12 @@ export default async function ItemPage({ params }: { params: Promise<{ workType:
           {relayEvents.length > 0 && (
             <Card title="RELAY" description="Creation progress recorded on the relay. Review stays here.">
               {relayPublish && <p className="mb-3 text-sm text-muted">Relay status: <span className="font-medium text-ink">{PUBLISH_LABEL[relayPublish] ?? relayPublish.replace(/_/g, ' ')}</span></p>}
+              {relayCut && (
+                <p className="note-warn mb-3">
+                  <b>{RELAY_CUT_LABEL}</b>
+                  {relayCut.cutAt ? ` on ${formatDate(relayCut.cutAt, tz)}` : ''}. {relayCutLine(mod.itemNoun)}
+                </p>
+              )}
               {relayNote && <p className="note-warn mb-3">{relayNote}</p>}
               <ol className="space-y-2 text-sm">
                 {relayEvents.map(e => (
@@ -364,7 +374,7 @@ export default async function ItemPage({ params }: { params: Promise<{ workType:
               </dd>
               <dt className="text-muted">{dueLabel}</dt>
               <dd>{formatDate(item.dueAt, tz) || '—'}</dd>
-              <dt className="text-muted">Delay</dt>
+              <dt className="text-muted">{mod.labels?.delay ?? 'Delay'}</dt>
               <dd>
                 <Delay days={delay} finished={Boolean(item.completedAt) || (mod.dueEndsAt === 'approved' && Boolean(item.approvedAt))} />
               </dd>

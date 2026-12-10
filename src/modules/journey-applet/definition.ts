@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { addWorkingDays, CREATION_STAGES, daysTaken, parseJourneyKey } from '@/lib/journey';
 import { HALF_DAYS } from '@/lib/time';
-import type { GroupSummary, StatusDef, WorkTypeDefinition } from '../types';
+import type { FlowDef, GroupSummary, StatusDef, WorkTypeDefinition } from '../types';
 
 /**
  * Journey – one row per journey (GxxCxxSTnJn). The SME creator builds it with Claude (Creation stage: Spine → Script → Build →
@@ -69,10 +69,49 @@ const SERIES: { part: JourneyPart; label: string; color: string }[] = [
   { part: 'creating', label: 'Creating', color: '#fb8c00' },
   { part: 'review', label: 'In review', color: '#7e57c2' },
   { part: 'changes', label: 'Changes asked', color: '#e53935' },
-  { part: 'closed', label: 'Closed', color: '#43a047' },
-  { part: 'after', label: 'After-steps', color: '#00897b' },
+  { part: 'closed', label: 'Ready from content', color: '#43a047' },
+  { part: 'after', label: 'Dashboard steps', color: '#00897b' },
   { part: 'done', label: 'Done', color: '#1e88e5' },
 ];
+
+/**
+ * The two flows of a journey (Jeevan, 10 Dec 2026). The relay's: creation and review, from not started to ready from content;
+ * its steps are the relay's own states (todo, write, build, shipped, review, fix, done), so a count here and on the relay's
+ * project page mean the same. The dashboard's: every stage after the review is closed, design standardization to done.
+ * Both come from the effective stage order, so a stage an admin adds falls in the flow it sits in.
+ */
+function journeyFlows(mod: WorkTypeDefinition): FlowDef[] {
+  const keys = (...parts: JourneyPart[]) => mod.statuses.filter(s => parts.includes(journeyPart(mod, s.key))).map(s => s.key);
+  const [spine, script, build, ship, published] = CREATION_STAGES;
+  const making = keys('creating');
+  const stage = (values: string[], orNotSet = false) => ({ field: 'creationStage', in: values, ...(orNotSet ? { orNotSet } : {}) });
+  const relay: FlowDef = {
+    key: 'relay',
+    label: 'Relay',
+    hint: 'Creation and review: not started to ready from content',
+    countLabel: 'on the relay',
+    steps: [
+      { key: 'todo', label: 'Not started', color: '#90a4ae', kind: 'queue', statuses: keys('not_started') },
+      { key: 'write', label: 'Spine and script', hint: 'stage 3a or 3b', color: '#ffa726', kind: 'active', statuses: making, where: stage([spine, script], true) },
+      { key: 'build', label: 'Build', hint: 'stage 4', color: '#fb8c00', kind: 'active', statuses: making, where: stage([build]) },
+      { key: 'shipped', label: 'Shipped', hint: 'stage 5, not up for review', color: '#ef6c00', kind: 'active', statuses: making, where: stage([ship, published]) },
+      { key: 'review', label: 'Up for review', color: '#7e57c2', kind: 'review', statuses: keys('review') },
+      { key: 'fix', label: 'In corrections', color: '#e53935', kind: 'feedback', statuses: keys('changes') },
+      { key: 'ready', label: 'Ready from content', hint: 'review closed', color: '#43a047', kind: 'approved', statuses: keys('closed'), passing: true },
+    ],
+  };
+  const taken = new Set(relay.steps.map(s => s.key));
+  const dashboard: FlowDef = {
+    key: 'dashboard',
+    label: 'Dashboard',
+    hint: 'After the review: design standardization to done',
+    countLabel: 'on the dashboard',
+    steps: mod.statuses
+      .filter(s => s.state !== 'skipped' && ['after', 'done'].includes(journeyPart(mod, s.key)))
+      .map(s => ({ key: taken.has(s.key) ? `${s.key}-stage` : s.key, label: s.label, color: s.color, kind: s.baseCategory ?? s.category, statuses: [s.key] })),
+  };
+  return [relay, dashboard];
+}
 
 function chapterSummary(mod: WorkTypeDefinition): GroupSummary {
   const partOf = (status: string) => journeyPart(mod, status);
@@ -97,7 +136,7 @@ function chapterSummary(mod: WorkTypeDefinition): GroupSummary {
     },
     seriesColors: Object.fromEntries(SERIES.map(s => [s.label, s.color])),
     seriesStatuses: Object.fromEntries(SERIES.map(s => [s.label, mod.statuses.filter(st => partOf(st.key) === s.part).map(st => st.key)])),
-    successSeries: ['Closed', 'After-steps', 'Done'],
+    successSeries: ['Ready from content', 'Dashboard steps', 'Done'],
     successLabel: 'Review closed',
     headline: 'closedPct',
   };
@@ -112,7 +151,7 @@ export const journeyApplet: WorkTypeDefinition = {
   relayBoard: true,
   teams: true,
   itemNoun: 'journey',
-  labels: { assignee: 'SME creator', owner: 'SME reviewer', group: 'Chapter', due: 'Closure due', accountable: 'Steward' },
+  labels: { assignee: 'SME creator', owner: 'SME reviewer', group: 'Chapter', due: 'Review closure due', delay: 'Review delay', accountable: 'Steward' },
   categoryLabels: { queue: 'Not started', active: 'Being worked', review: 'In review', feedback: 'Changes asked', approved: 'Review closed', done: 'Done', hold: 'Paused' },
   importRoles: { assignee: 'sme-creator', owner: 'sme-reviewer' },
   developerHandoff: { after: 'closed', role: 'developer', label: 'Developer' },
@@ -156,7 +195,7 @@ export const journeyApplet: WorkTypeDefinition = {
     { key: 'submittedHalf', label: 'Submitted in', type: 'select', options: HALF_DAYS, halfOf: 'submittedAt', source: 'data', editableBy: [] },
     { key: 'daysTaken', label: 'Days taken', type: 'number', source: 'data', editableBy: [], computed: true },
     { key: 'reviewDate', label: 'Review date', type: 'date', source: 'data', editableBy: ['OWNER', 'manageFields'] },
-    { key: 'dueAt', label: 'Closure due', type: 'date', source: 'core', editableBy: [], computed: true },
+    { key: 'dueAt', label: 'Review closure due', type: 'date', source: 'core', editableBy: [], computed: true },
     { key: 'needsVideoReplacement', label: 'Needs video replacement', type: 'select', options: ['Yes', 'No'], source: 'data', editableBy: ['manageFields'] },
     { key: 'subtopic', label: 'Subtopic', type: 'text', source: 'data', editableBy: [], computed: true },
     { key: 'cmsUrl', label: 'UAT CMS journey', type: 'url', source: 'data', editableBy: ['ASSIGNEE', 'OWNER', 'manageFields'], linkLabel: 'Open CMS' },
@@ -191,35 +230,32 @@ export const journeyApplet: WorkTypeDefinition = {
     { key: 'assignee', label: 'SME creator' },
     { key: 'owner', label: 'SME reviewer' },
     { key: 'status', label: 'Stage' },
-    { key: 'dueAt', label: 'Closure due' },
+    { key: 'dueAt', label: 'Review closure due' },
   ],
   table: {
-    // After Name: SME creator, Creation stage, Status, SME reviewer, Steward, Developer; then the rest.
-    order: ['assignee', 'creationStage', 'status', 'owner', 'teamOwner', 'developer'],
+    // After Name: SME creator, Flow, Creation stage, Status, SME reviewer, Steward, Developer; then the rest.
+    // No Review state and no Final status: the Status column says both, and "Final status: Closed" on a journey in a design stage misled.
+    order: ['assignee', 'flow', 'creationStage', 'status', 'owner', 'teamOwner', 'developer'],
     extra: [
+      { field: 'flow', label: 'Flow' },
       { field: 'creationStage', label: 'Creation stage' },
       { field: 'teamOwner', label: 'Steward' },
       { field: 'developer', label: 'Developer' },
       { field: 'pickedUpAt', label: 'Picked up' },
       { field: 'submittedAt', label: 'Submitted for review' },
       { field: 'daysTaken', label: 'Days taken' },
-      { field: 'reviewState', label: 'Review state' },
       { field: 'reviewDate', label: 'Review date' },
-      { field: 'finalStatus', label: 'Final status' },
     ],
   },
 
   sortOrder: data => Number(String(data.subtopic ?? '').replace(/\D/g, '')) * 100 + (Number(data.journeyNo) || 0),
 
   view: (item, mod) => {
+    // Closed is the relay flow's last step (ready from content); every stage after it is the dashboard flow.
     const part = journeyPart(mod, item.status);
-    const label = mod.statuses.find(s => s.key === item.status)?.label ?? item.status;
-    const submitted = part !== 'not_started' && part !== 'creating';
-    const reviewClosed = part === 'closed' || part === 'after' || part === 'done';
     return {
       creationStage: typeof item.data.creationStage === 'string' ? item.data.creationStage : 'Not started',
-      reviewState: reviewClosed ? 'Closed' : submitted ? label : '',
-      finalStatus: reviewClosed ? 'Closed' : 'In progress',
+      flow: part === 'after' || part === 'done' ? 'Dashboard' : 'Relay',
     };
   },
 
@@ -237,6 +273,7 @@ export const journeyApplet: WorkTypeDefinition = {
   },
 
   groupSummaryFor: chapterSummary,
+  flowsFor: journeyFlows,
 
   workDays: [1, 2, 3, 4, 5],
   dueEndsAt: 'approved',

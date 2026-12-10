@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { isReopenNoteOnly } from '@/lib/relay-review';
 import Link from 'next/link';
 import { SyncNowButton, SyncRelayButtons, SyncSettings } from '@/components/admin-controls';
 import { Card, PageHeader } from '@/components/ui';
@@ -23,6 +24,9 @@ export default async function SyncPage() {
   const relayOn = relayConfigured();
   const relayState = await db.relaySyncState.findFirst({ include: { workType: { select: { name: true } } } });
   const relayReport = relayState?.report as RelayReport | undefined;
+  // A journey reopened on the relay and in review here is in step: the note is information, not something to act on.
+  const outOfStep = (relayReport?.mismatches ?? []).filter(x => !isReopenNoteOnly(x.text));
+  const reopenedNotes = (relayReport?.mismatches ?? []).filter(x => isReopenNoteOnly(x.text));
   const [conflicts, failed, pending, missing] = await Promise.all([
     db.workItemEvent.findMany({ where: { type: 'SYNC_CONFLICT' }, include: { item: { select: { id: true, externalKey: true, workType: { select: { key: true } } } } }, orderBy: { at: 'desc' }, take: 20 }),
     db.syncOutbox.findMany({ where: { OR: [{ status: 'FAILED' }, { status: 'PENDING', attempts: { gt: 0 } }] }, include: { item: { select: { externalKey: true } } }, orderBy: { createdAt: 'desc' }, take: 20 }),
@@ -66,9 +70,9 @@ export default async function SyncPage() {
             <div>
               <div className="label">Needs a look</div>
               {relayReport ? (
-                relayReport.errors.length + relayReport.unknownPeople.length + relayReport.creatorDiffers.length + relayReport.dashboardAhead.length + (relayReport.mismatches?.length ?? 0) ? (
+                relayReport.errors.length + relayReport.unknownPeople.length + relayReport.creatorDiffers.length + relayReport.dashboardAhead.length + outOfStep.length + (relayReport.notOnRelay?.length ?? 0) ? (
                   <span className="text-warn">
-                    {relayReport.errors.length} errors · {relayReport.unknownPeople.length} creators not in People · {relayReport.creatorDiffers.length} reassigned here (kept) · {relayReport.dashboardAhead.length} ahead of the relay · {relayReport.mismatches?.length ?? 0} out of step with the relay status
+                    {relayReport.errors.length} errors · {relayReport.unknownPeople.length} creators not in People · {relayReport.creatorDiffers.length} reassigned here (kept) · {relayReport.dashboardAhead.length} ahead of the relay · {outOfStep.length} out of step with the relay status · {relayReport.notOnRelay?.length ?? 0} cut on the relay, kept here
                   </span>
                 ) : (
                   <span className="text-ok">nothing</span>
@@ -95,16 +99,27 @@ export default async function SyncPage() {
           )}
           {relayReport && (relayReport.cut?.length ?? 0) > 0 && <p className="mt-2 text-xs text-muted">Cut on the relay, removed here: {relayReport.cut!.join(', ')}</p>}
           {relayReport && (relayReport.cutBack?.length ?? 0) > 0 && <p className="mt-2 text-xs text-muted">Allocated again on the relay, back here: {relayReport.cutBack!.join(', ')}</p>}
-          {relayReport && (relayReport.notOnRelay?.length ?? 0) > 0 && <p className="mt-2 text-xs text-warn">Not on the relay (worked on or made here, kept): {relayReport.notOnRelay.join(', ')}</p>}
+          {relayReport && (relayReport.notOnRelay?.length ?? 0) > 0 && (
+            <p className="mt-2 text-xs text-warn">Cut on the relay, kept here because work was started (each row says so; delete the ones not needed): {relayReport.notOnRelay.join(', ')}</p>
+          )}
+          {relayReport && (relayReport.reviewDates?.length ?? 0) > 0 && (
+            <p className="mt-2 text-xs text-muted">Review dates taken from the relay: {relayReport.reviewDates!.map(x => `${x.key} reviewed ${x.reviewDate}${x.submittedAt ? `, submitted ${x.submittedAt}` : ''}`).join(', ')}</p>
+          )}
+          {relayReport && (relayReport.setBack?.length ?? 0) > 0 && (
+            <p className="mt-2 text-xs text-muted">Set back on the relay, Creation stage moved back: {relayReport.setBack!.map(x => `${x.key} ${x.from} → ${x.to}`).join(', ')}</p>
+          )}
           {relayReport && (relayReport.chapterUnnamed?.length ?? 0) > 0 && <p className="mt-2 text-xs text-warn">Chapters with no name (give one on the Chapters page): {relayReport.chapterUnnamed!.join(', ')}</p>}
           {relayReport && (relayReport.reopened?.length ?? 0) > 0 && (
             <p className="mt-2 text-xs text-muted">Reopened on the relay, Creation stage moved back: {relayReport.reopened!.map(x => `${x.key} ${x.from} → ${x.to ?? 'no stage'} (reopened at ${x.reopenStage})`).join(', ')}</p>
           )}
-          {relayReport && (relayReport.mismatches?.length ?? 0) > 0 && (
+          {reopenedNotes.length > 0 && (
+            <p className="mt-2 text-xs text-muted">Reopened on the relay and in review here (in step; the note stays until each is shipped again): {reopenedNotes.map(x => x.key).join(', ')}</p>
+          )}
+          {outOfStep.length > 0 && (
             <div className="mt-2 text-xs text-warn">
               Out of step with the relay status:
               <ul className="mt-1 space-y-0.5">
-                {relayReport.mismatches.map(x => (
+                {outOfStep.map(x => (
                   <li key={x.key}>
                     {x.key}: {x.text}
                   </li>

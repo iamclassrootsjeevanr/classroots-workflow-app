@@ -204,12 +204,12 @@ export function canSeeItem(access: Access, workTypeKey: string, item: ItemOwners
 }
 
 /**
- * The Relay board. It shows only to an admin and to a person with a role that has the "Relay board" page ticked (Admin → Roles).
- * Of those, an admin, a steward, a reviewer and QA (the assign, review and qa capabilities) see every journey on it, whatever the
- * role's own data scope; anyone else sees it through their own scope. Null = no board.
+ * The Relay board (Journey): every creator's journeys along the relay flow. It is for people who see everything (Jeevan, 10 Dec
+ * 2026): an admin, or a person with the Relay board page (a role opts in, 27 Nov 2026) and at least one role whose data is
+ * Everything. A person who sees only their own data has no board, whatever is ticked. Whoever has it sees every journey on it.
+ * Null = no board.
  */
-export function boardView(isAdmin: boolean, a: Pick<WorkTypeAccess, 'capabilities' | 'pages'> | undefined): 'all' | 'scoped' | null {
+export function boardView(isAdmin: boolean, a: Pick<WorkTypeAccess, 'dataScope' | 'pages'> | undefined): 'all' | null {
   if (isAdmin) return 'all';
-  if (!a || !a.pages.has('board')) return null;
-  return a.capabilities.has('assign') || a.capabilities.has('review') || a.capabilities.has('qa') ? 'all' : 'scoped';
+  return a && a.pages.has('board') && a.dataScope === 'ALL' ? 'all' : null;
 }

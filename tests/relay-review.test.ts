@@ -200,3 +200,33 @@ describe('a reopen on the relay', () => {
     expect(reopenFollow({ here: '5 · Ship', relayStage: above.stage, reopenedAbove: true, rows: parseStatus({ ...reply, reopens: [{ key: 'G04C05ST1', stage: '2', why: 'Recut', at: '2026-11-21T09:00:00.000Z', event_id: 'r2' }] }), lastHereAt: null })?.to).toBeNull();
   });
 });
+
+describe('review dates from the relay, for a journey past its review with none (10 Dec 2026)', () => {
+  const at = (s: string) => new Date(s);
+  const ready = { status: 'ready_from_content', at: at('2026-11-16T05:46:00Z') };
+  const base = { part: 'after' as const, reviewDate: undefined, submittedAt: undefined, publish: ready, upForReviewAt: [at('2026-11-13T10:53:00Z')] };
+
+  it('the review ended when the relay said ready from content; it was submitted when it was first up for review', async () => {
+    const { reviewDatesFromRelay } = await import('@/lib/relay-review');
+    expect(reviewDatesFromRelay(base)).toEqual({ reviewAt: ready.at, submittedAt: at('2026-11-13T10:53:00Z') });
+    // Several asks: the first one. An ask after the review ended does not count.
+    expect(reviewDatesFromRelay({ ...base, upForReviewAt: [at('2026-11-20T00:00:00Z'), at('2026-11-14T00:00:00Z'), at('2026-11-13T10:53:00Z')] })?.submittedAt).toEqual(at('2026-11-13T10:53:00Z'));
+    // Never called up for review on the relay: submitted the day the review ended.
+    expect(reviewDatesFromRelay({ ...base, upForReviewAt: [] })).toEqual({ reviewAt: ready.at, submittedAt: ready.at });
+  });
+
+  it('a submitted date already here stands', async () => {
+    const { reviewDatesFromRelay } = await import('@/lib/relay-review');
+    expect(reviewDatesFromRelay({ ...base, submittedAt: '2026-11-01' })).toEqual({ reviewAt: ready.at, submittedAt: null });
+  });
+
+  it('nothing to fill: a review date is set, the journey is not past its review, or the relay does not say ready from content', async () => {
+    const { reviewDatesFromRelay } = await import('@/lib/relay-review');
+    expect(reviewDatesFromRelay({ ...base, reviewDate: '2026-11-16' })).toBeNull();
+    for (const part of ['not_started', 'creating', 'review', 'changes'] as const) expect(reviewDatesFromRelay({ ...base, part }), part).toBeNull();
+    for (const part of ['closed', 'after', 'done'] as const) expect(reviewDatesFromRelay({ ...base, part }), part).not.toBeNull();
+    expect(reviewDatesFromRelay({ ...base, publish: { status: 'up_for_review', at: ready.at } })).toBeNull();
+    expect(reviewDatesFromRelay({ ...base, publish: { status: 'ready_from_content', at: null } })).toBeNull();
+    expect(reviewDatesFromRelay({ ...base, publish: null })).toBeNull();
+  });
+});

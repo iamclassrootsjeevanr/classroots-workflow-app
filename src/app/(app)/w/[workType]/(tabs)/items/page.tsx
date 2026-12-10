@@ -12,6 +12,7 @@ import { dataSelectFields, NONE, doneDays } from '@/lib/items-where';
 import { teamOf } from '@/lib/teams';
 import { loadTeams } from '@/server/teams';
 import { relayHolders } from '@/server/relay-holder';
+import { relayCutOf, relayStandingMap } from '@/server/relay-standing';
 import { relayHolderNote } from '@/lib/relay-holder';
 import { shortKey } from '@/lib/notifications-core';
 import { loadVersionOptions } from '@/server/apk/queries';
@@ -41,6 +42,8 @@ export default async function ItemsPage({ params, searchParams }: { params: Prom
   const shown = await queryItemsPage(mod, scope, sp, user.id, Number(sp.page));
   // Journey: where the creator here is not the relay's holder of the key, the row says who holds it.
   const holders = mod.relayBoard ? await relayHolders(shown.rows.map(r => r.id)) : new Map();
+  // Journey: a journey the relay cut from its subtopic, kept here because work was started, says so on its row.
+  const cutIds = mod.relayBoard ? new Set(relayCutOf(shown.rows, await relayStandingMap(wt.id)).keys()) : undefined;
   const holderNotes = new Map(
     shown.rows.flatMap(r => {
       const h = holders.get(r.id);
@@ -137,7 +140,14 @@ export default async function ItemsPage({ params, searchParams }: { params: Prom
         filters={[
           { name: 'q', label: 'Search', type: 'search' },
           ...(groupNames.length ? [{ name: 'group', label: mod.labels?.group ?? 'Group', multi: true, options: groupNames.map(g => ({ value: g, label: g })) }] : []),
-          { name: 'cat', label: 'Stage', multi: true, options: stages },
+          // A work type with flows filters by flow and by step; the stage-kind filter still shows when a link set it.
+          ...(mod.flows?.length
+            ? [
+                { name: 'flow', label: 'Flow', options: mod.flows.map(f => ({ value: f.key, label: f.label })) },
+                { name: 'step', label: 'Step', multi: true, options: mod.flows.flatMap(f => f.steps.map(s => ({ value: s.key, label: s.label, group: `${f.label} flow` }))) },
+                ...(sp.cat ? [{ name: 'cat', label: 'Stage kind', multi: true, options: stages }] : []),
+              ]
+            : [{ name: 'cat', label: 'Stage', multi: true, options: stages }]),
           ...(sp.user ? [{ name: 'user', label: 'User', options: userChoices }] : []),
           ...(sp.holder ? [{ name: 'holder', label: 'Work of', options: userChoices }] : []),
           ...(doneDays(sp.done) ? [{ name: 'done', label: 'Finished in', options: [{ value: sp.done!, label: `Last ${doneDays(sp.done)} days` }] }] : []),
@@ -150,7 +160,7 @@ export default async function ItemsPage({ params, searchParams }: { params: Prom
       />
 
       <Card>
-        <ItemsTable items={shown.rows} statusOptions={options} fieldEdits={edits} deletable={deletable} people={people} relayHolders={holderNotes} assignable={assignable} developerEdits={developerEdits} developerOptions={developerOptions} developerColor={developerStage(mod.statuses, hand, undefined).color} tz={tz} labels={mod.labels} table={shownTable} columnFilters={columnFilters} groupByChapter={testsView || !mod.versions} empty={`No ${testsView ? 'tests' : `${mod.itemNoun}s`} match these filters.`} />
+        <ItemsTable items={shown.rows} statusOptions={options} fieldEdits={edits} deletable={deletable} people={people} relayHolders={holderNotes} relayCut={cutIds} assignable={assignable} developerEdits={developerEdits} developerOptions={developerOptions} developerColor={developerStage(mod.statuses, hand, undefined).color} tz={tz} labels={mod.labels} table={shownTable} columnFilters={columnFilters} groupByChapter={testsView || !mod.versions} empty={`No ${testsView ? 'tests' : `${mod.itemNoun}s`} match these filters.`} />
         <Pager basePath={`/w/${key}/items`} params={sp as Record<string, string | undefined>} page={shown.page} pages={shown.pages} from={shown.from} to={shown.to} total={shown.total} />
       </Card>
     </>

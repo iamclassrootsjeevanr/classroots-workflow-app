@@ -90,7 +90,7 @@ RELAY (creation)                    DASHBOARD
    - The SME reviewer or the steward can do the last look instead of you. Then the journey also passes the Design check.
 
 **Useful**
-- **Relay board** tab (Journey): shown only if an admin ticks the **Relay board** page for your role. It shows journeys by stage and how many days each has waited. Red chips are 5 days or more.
+- **Relay board** tab (Journey): shown only if your role sees **Everything** and an admin ticks the **Relay board** page for it. A role that sees only its own data has no Relay board. It shows journeys by step of the relay flow and how many days each has waited. Red chips are 5 days or more.
 - Your journeys do not count against you once the review is closed.
 - You cannot create, delete or re-assign journeys. Ask your Steward.
 
@@ -134,7 +134,13 @@ Your chapters come from RELAY: the chapter's owner on RELAY is its steward here,
 | User testing and QA | QA or the steward. **→ Mark done**, or raise a ticket and press **Send to creator** (content fix: the creator corrects it and the SME reviewer verifies it) or **Send to developer** (design fix: design standardization, last look, design check). After the fix the journey goes to **UAT → prod migration** again and comes back to QA. |
 
 **Watch**
-- **Relay board** tab (the last tab; shown only to admins and to roles with the **Relay board** page ticked in Admin → Roles: Steward, SME reviewer and QA by default, and they see every journey): every creator, each stage, days waiting, and `r` (up for review) / `c` (corrections) marks from RELAY.
+- **Design standardization only after the review is closed.** A journey goes to Design standardization only from **Closed** (ready from content): the review date is kept and a developer is assigned. An admin cannot set a design stage on a journey that is still in creation or review; set **Closed** first.
+- **A missing review date is filled by the relay sync.** A journey past its review with no Review date, which the relay shows as ready from content, gets Review date = the day the relay said ready from content, and Submitted = the day it was first up for review (only when Submitted is empty). The history line reads "Review dates from the relay (ready from content)".
+- **Journeys list columns.** Flow (Relay or Dashboard), Creation stage (the relay's stage), Status (the stage here), then the people, Picked up, Submitted for review, Days taken, Review date, Last update, Review closure due and Review delay. Review closure due is Review date + 1 working day; Review delay is measured against it and stops when the review is closed, so on a journey in a design stage it says how the review ended, not how the journey is doing now. There is no Review state or Final status column: the Status column says both.
+- **Two flows** (Journey → Overview): the cards are in two rows. **Relay flow** is creation and review: Not started, Spine and script, Build, Shipped, Up for review, In corrections (the relay's own steps). When the review closes, the journey is ready from content and goes to the dashboard flow at once, so Ready from content has no card (one shows only if a journey waits there). **Dashboard flow** is every stage after the review: Design standardization to Done. Click a card to open its journeys. On the Journeys list, **Flow** and **Step** filter the same way.
+- **Cut on the relay**: a journey with this mark was left out when its subtopic was scoped again on the relay. It is kept because work was started. Open it to see the date; delete it if it is not needed.
+- **Relay board** tab (the last tab; shown only to admins and to people with **Everything** data and the **Relay board** page ticked in Admin → Roles: Steward, SME reviewer and QA by default, and they see every journey): one row per creator, one column per step of the relay flow (Not started, Spine and script, Build, Shipped, Up for review, In corrections), the same steps and counts as the Overview cards. A chip shows the days waiting; `3a` = spine, `3b` = script. A column title opens its journeys. A journey in the dashboard flow is not on the board.
+- **Chapters** tab: a person with **Everything** data picks **All chapters** or **My chapters**. A person who sees only their own data has no choice: the tab lists the chapters their journeys are in.
 - **Reports** and **My dashboard** for overdue, stuck and workload.
 - Your **Inbox** for stuck and overdue alerts.
 

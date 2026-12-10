@@ -4,9 +4,10 @@
  *
  * Filters understood by /w/[workType]/items: status (key or comma list), cat (category or comma list), dev (user id or "none"),
  * user (any role), holder (assignee or developer), group, scope (mine | team | review | overdue), q, grade, sme (owner id), team (team id), view (APK Testing: `tests` lists test results
- * instead of APK versions), done (a number of days: finished in the last N days).
+ * instead of APK versions), done (a number of days: finished in the last N days), flow and step (a work type with flows: Journey's
+ * relay and dashboard steps, see src/lib/flows.ts).
  */
-export type ItemsFilter = Partial<Record<'status' | 'cat' | 'dev' | 'sme' | 'user' | 'holder' | 'group' | 'scope' | 'q' | 'team' | 'view' | 'done', string | string[]>>;
+export type ItemsFilter = Partial<Record<'status' | 'cat' | 'dev' | 'sme' | 'user' | 'holder' | 'group' | 'scope' | 'q' | 'team' | 'view' | 'done' | 'flow' | 'step', string | string[]>>;
 
 /** Every stage category but done: what a count of "open" items lists. */
 export const OPEN_CATS = ['queue', 'active', 'review', 'feedback', 'approved', 'hold'];

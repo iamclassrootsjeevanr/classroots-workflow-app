@@ -292,7 +292,7 @@ describe('QA (26 Nov 2026)', () => {
   });
 });
 
-describe('the Relay board (27 Nov 2026: a page a role opts into)', () => {
+describe('the Relay board (a page a role opts into, for people who see everything)', () => {
   const accessOf = (keys: string[]) => buildAccess('me', false, [WT], new Map([['wt', { roles: keys.map(roleLite) }]])).byKey.get('journey-applet');
 
   it('shows only to an admin and to a role with the Relay board page ticked', () => {
@@ -306,10 +306,15 @@ describe('the Relay board (27 Nov 2026: a page a role opts into)', () => {
     // A second role does not take it away: a developer who is also a reviewer keeps the board.
     expect(boardView(false, accessOf(['developer', 'sme-reviewer']))).toBe('all');
   });
-  it('a role an admin ticks it for sees it through its own data scope', () => {
+  it('a person who sees only their own data has no board, even with the page ticked (10 Dec 2026)', () => {
     const ticked: RoleLite = { ...roleLite('developer'), pageBoard: true };
-    const a = buildAccess('me', false, [WT], new Map([['wt', { roles: [ticked] }]])).byKey.get('journey-applet');
-    expect(boardView(false, a)).toBe('scoped');
+    const own = buildAccess('me', false, [WT], new Map([['wt', { roles: [ticked] }]])).byKey.get('journey-applet');
+    expect(own?.dataScope).toBe('OWN');
+    expect(boardView(false, own)).toBeNull();
+    // One role with Everything data is enough: the tick of the other role then counts.
+    const both = buildAccess('me', false, [WT], new Map([['wt', { roles: [ticked, roleLite('program-manager')] }]])).byKey.get('journey-applet');
+    expect(both?.dataScope).toBe('ALL');
+    expect(boardView(false, both)).toBe('all');
   });
   it('is the last tab, after Feedback', () => {
     const tabs = workTypeTabs(base, { board: true, feedback: true }).map(t => t.label);

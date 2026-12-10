@@ -33,6 +33,43 @@ export type NextMove = {
 
 export type SkipRule = { field: string; equals: string };
 
+/**
+ * One step of a flow: a card on the Overview and a value of the list's Step filter (`?step=<key>`).
+ * A step is one or more stages; `where` narrows it to the items whose select field has one of the values.
+ */
+export type FlowStep = {
+  key: string;
+  label: string;
+  color: string;
+  /** One short line under the count. */
+  hint?: string;
+  /** What kind of step it is: picks the card's icon, and the red or green count. */
+  kind: StatusCategory;
+  /** The stages whose items are at this step. */
+  statuses: string[];
+  /**
+   * Items do not wait at this step: they pass it at once (Journey: Ready from content, handed to design when the review closes).
+   * Its card and its board column show only while an item is there.
+   */
+  passing?: boolean;
+  /** Only the items whose field (a select kept in the item's data) has one of these values; `orNotSet` also takes the items with no value. */
+  where?: { field: string; in: string[]; orNotSet?: boolean };
+};
+
+/**
+ * A run of steps done in one place (Journey: the relay's steps, then the dashboard's). The Overview shows one row of cards per
+ * flow, and the list filters by flow (`?flow=<key>`) and by step.
+ */
+export type FlowDef = {
+  key: string;
+  label: string;
+  /** The first and last step, in words. */
+  hint: string;
+  /** How a count of its items reads in a sentence ("on the relay"). */
+  countLabel: string;
+  steps: FlowStep[];
+};
+
 export type StatusDef = {
   key: string;
   label: string;
@@ -217,7 +254,7 @@ export type WorkTypeDefinition = {
   /** Singular noun for one item, e.g. "journey". */
   itemNoun: string;
   /** Column / field names shown in the UI for this work type. */
-  labels?: { assignee?: string; owner?: string; group?: string; due?: string; /** Teams: the coordinator who owns the item's completion. */ accountable?: string };
+  labels?: { assignee?: string; owner?: string; group?: string; due?: string; /** The Delay column, when the due date is for one part of the work only (Journey: the review). */ delay?: string; /** Teams: the coordinator who owns the item's completion. */ accountable?: string };
   /** What each status category is called in this work type's KPI tiles (defaults are journey words). */
   categoryLabels?: Partial<Record<StatusCategory, string>>;
   /**
@@ -249,6 +286,8 @@ export type WorkTypeDefinition = {
   /** Order of items inside a group (e.g. journey number, test-case number). */
   sortOrder?: (data: Record<string, unknown>) => number;
   groupSummary?: GroupSummary;
+  /** The flows of this work type, from the effective stages (set from `flowsFor`). */
+  flows?: FlowDef[];
   /** Columns of the Work done card on the Overview. Omit for the default (work items done / still open). */
   doneMetrics?: DoneMetric[];
   /** Item list columns: hide default ones, add data fields. */
@@ -299,4 +338,6 @@ export type WorkTypeDefinition = {
   view?: (item: { status: string; data: Record<string, unknown> }, mod: WorkTypeDefinition) => Record<string, string>;
   /** Group summary built from the effective stages (wins over `groupSummary`). */
   groupSummaryFor?: (mod: WorkTypeDefinition) => GroupSummary;
+  /** Flows built from the effective stages, so a stage added, renamed or skipped by an admin falls in place. */
+  flowsFor?: (mod: WorkTypeDefinition) => FlowDef[];
 };
