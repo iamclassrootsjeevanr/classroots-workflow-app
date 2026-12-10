@@ -5,7 +5,7 @@ import { itemSheetValues } from '@/lib/sheet-core';
 import { businessMinutesBetween, dayKey, DEFAULT_CALENDAR, dueDateToInstant, halfOfDay, minutesBetween, normalizeDate, withWorkDays, type WorkCalendar } from '@/lib/time';
 import { developerStage, landingStage, nextActiveAfter, stageAfterOwnCheck } from '@/lib/stages';
 import { lowerLabel, matchOption } from '@/lib/text';
-import { actorMatches, allowedTransitions, canDeleteItem, canGiveFeedback, canUndoDelete, UNDO_DELETE_MINUTES, canEditField, canTransition, hasCap, stagePatch, transitionFor, type ActorContext } from '@/lib/workflow';
+import { actorMatches, allowedTransitions, canDeleteItem, canGiveFeedback, canUndoDelete, UNDO_DELETE_MINUTES, canEditField, canTransition, hasCap, jumpsHandoff, stagePatch, transitionFor, type ActorContext } from '@/lib/workflow';
 import { db } from '../db';
 import { ConflictError, ForbiddenError, PausedError } from '../errors';
 import { workCalendar } from '../settings';
@@ -162,6 +162,10 @@ async function changeStatusTx(tx: Tx, item: ItemWithType, actor: ChangeActor, to
   const cal = withWorkDays(calendar, mod.workDays);
   if (item.status === to) return;
   if (actor.ctx && isApkVersion(item)) throw new ForbiddenError('An APK version follows its test results. Change the status of a test instead.');
+  if (actor.ctx && jumpsHandoff(mod, item.status, to)) {
+    const gate = statusDef(mod, mod.developerHandoff!.after).label;
+    throw new ForbiddenError(`Set ${gate} first. A ${mod.itemNoun} goes to ${statusDef(mod, to).label} only after ${gate} (ready from content): that keeps the review date and assigns the developer.`);
+  }
   if (actor.ctx && !canTransition(mod, item.status, to, actor.ctx)) {
     throw new ForbiddenError(`You can't move this ${mod.itemNoun} from ${statusDef(mod, item.status).label} to ${statusDef(mod, to).label}.`);
   }

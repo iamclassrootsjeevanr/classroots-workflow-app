@@ -32,13 +32,35 @@ export function transitionFor(mod: WorkTypeDefinition, from: string, to: string,
   return allowedTransitions(mod, from, ctx).find(t => t.to === to);
 }
 
-/** Transitions offered to this actor from the item's current status. Admins may move to any status. */
+/**
+ * The hand-off gate (Journey: Closed = ready from content). A work type that hands its items to a developer when a stage is
+ * reached lets nothing pass that stage by: an item enters the stages after it only from it, so the review is closed, the review
+ * date is kept and a developer is assigned. True when a move from `from` to `to` would jump over the gate.
+ */
+export function jumpsHandoff(mod: Pick<WorkTypeDefinition, 'statuses' | 'developerHandoff'>, from: string, to: string): boolean {
+  const gate = mod.developerHandoff?.after;
+  if (!gate) return false;
+  const main = mod.statuses.filter(s => (s.line ?? 'main') === 'main').map(s => s.key);
+  const at = main.indexOf(gate);
+  if (at < 0) return false;
+  // A side stage (the correction loop) is before the gate.
+  return main.indexOf(to) > at && main.indexOf(from) < at;
+}
+
+/**
+ * Transitions offered to this actor from the item's current status. Admins may move to any status, but not over the hand-off
+ * gate: they set the gate stage itself, which stamps what its own move stamps (Journey: the review date) and hands the item on.
+ */
 export function allowedTransitions(mod: WorkTypeDefinition, from: string, ctx: ActorContext): Transition[] {
   if (ctx.isAdmin) {
     const defined = mod.transitions.filter(t => t.from === from);
+    const gate = mod.developerHandoff?.after;
     const extra = mod.statuses
-      .filter(s => s.key !== from && !defined.some(t => t.to === s.key))
-      .map(s => ({ from, to: s.key, by: [] as Actor[], label: `Set ${s.label}` }));
+      .filter(s => s.key !== from && !defined.some(t => t.to === s.key) && !jumpsHandoff(mod, from, s.key))
+      .map(s => {
+        const stamp = s.key === gate ? mod.transitions.find(t => t.to === gate && t.stamp?.length)?.stamp : undefined;
+        return { from, to: s.key, by: [] as Actor[], label: `Set ${s.label}`, ...(stamp ? { stamp } : {}) };
+      });
     return [...defined, ...extra];
   }
   return mod.transitions.filter(t => t.from === from && actorMatches(t.by, ctx));
