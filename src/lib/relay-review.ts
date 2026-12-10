@@ -51,6 +51,21 @@ export function reviewMoves(status: string, publish: RelayPublish | null, lastHe
   return [];
 }
 
+/**
+ * Review dates a journey lacks, taken from the relay's own review times. A journey past its review here with no review date did
+ * not pass Close review (an admin set a later stage by hand). When the relay says "ready from content", its times say when the
+ * review was: the first "up for review" is when it was submitted, "ready from content" is when the review ended. These are the
+ * times a sync that closed the review itself stamps. Null when there is nothing to fill: the review date is set, the journey is
+ * not past its review, or the relay does not say ready from content.
+ */
+export function reviewDatesFromRelay(a: { part: ReviewPart; reviewDate: unknown; submittedAt: unknown; publish: RelayPublish | null; upForReviewAt: readonly Date[] }): { reviewAt: Date; submittedAt: Date | null } | null {
+  const past = a.part === 'closed' || a.part === 'after' || a.part === 'done';
+  if (!past || a.reviewDate || a.publish?.status !== 'ready_from_content' || !a.publish.at) return null;
+  const end = a.publish.at;
+  const firstUp = a.upForReviewAt.filter(d => d.getTime() <= end.getTime()).sort((x, y) => x.getTime() - y.getTime())[0] ?? null;
+  return { reviewAt: end, submittedAt: a.submittedAt ? null : (firstUp ?? end) };
+}
+
 /** Moves that happened when the creator first called the journey up for review (not when the review ended): they take that time. */
 export const SUBMIT_MOVES = new Set(['creating', 'ready_for_review']);
 

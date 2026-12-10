@@ -102,6 +102,9 @@ export default async function SyncPage() {
           {relayReport && (relayReport.notOnRelay?.length ?? 0) > 0 && (
             <p className="mt-2 text-xs text-warn">Cut on the relay, kept here because work was started (each row says so; delete the ones not needed): {relayReport.notOnRelay.join(', ')}</p>
           )}
+          {relayReport && (relayReport.reviewDates?.length ?? 0) > 0 && (
+            <p className="mt-2 text-xs text-muted">Review dates taken from the relay: {relayReport.reviewDates!.map(x => `${x.key} reviewed ${x.reviewDate}${x.submittedAt ? `, submitted ${x.submittedAt}` : ''}`).join(', ')}</p>
+          )}
           {relayReport && (relayReport.setBack?.length ?? 0) > 0 && (
             <p className="mt-2 text-xs text-muted">Set back on the relay, Creation stage moved back: {relayReport.setBack!.map(x => `${x.key} ${x.from} → ${x.to}`).join(', ')}</p>
           )}

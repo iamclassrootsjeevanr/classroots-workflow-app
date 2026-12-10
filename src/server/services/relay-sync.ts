@@ -9,7 +9,8 @@ import { allocationEventId } from '@/lib/relay-holder';
 import { journeyNameUpdates, NAME_FEED_SOURCE, relayJourneyNames } from '@/lib/relay-names';
 import { isRelayCut, recutFollow, relayStandings, type RelayStanding } from '@/lib/relay-standing';
 import { RELAY_CUT_NOTE, relayAllocationChapters, relayCutJourneys } from '@/lib/relay-cut';
-import { relayMismatch, reopenFollow, reopenLine, reopenStanding, reviewMoves, SUBMIT_MOVES, type RelayRow } from '@/lib/relay-review';
+import { relayMismatch, reopenFollow, reopenLine, reopenStanding, reviewDatesFromRelay, reviewMoves, SUBMIT_MOVES, type RelayRow } from '@/lib/relay-review';
+import { dayKey, halfOfDay } from '@/lib/time';
 import { shortKey } from '@/lib/notifications-core';
 import { nextActiveAfter } from '@/lib/stages';
 import { journeyPart } from '@/modules/journey-applet/definition';
@@ -84,6 +85,8 @@ export type RelayReport = {
   cutBack?: string[];
   /** Journeys whose Creation stage went back because the relay set the stage back with no reopen (a scope done again). */
   setBack?: { key: string; from: string; to: string }[];
+  /** Journeys past their review with no review date: the dates filled from the relay's review times. */
+  reviewDates?: { key: string; reviewDate: string; submittedAt?: string }[];
   /** Journeys named from the relay (`journey_state.name`). */
   journeyNames?: { key: string; from: string; to: string }[];
   /** Chapter stewards from the relay's chapter owners: added to (and handed over from) coordinators' chapter lists. */
@@ -102,7 +105,7 @@ export type RelayReport = {
   feed?: { mode: 'feed' | 'full' | 'off'; events: number; read: number };
 };
 
-const empty = (dryRun: boolean): RelayReport => ({ dryRun, allocated: 0, created: [], assigned: [], stageChanges: [], reviewMoves: [], mismatches: [], eventsAdded: 0, unknownPeople: [], addedPeople: [], peopleIssues: [], reassigned: [], creatorDiffers: [], teamChanges: [], teamIssues: [], reopened: [], setBack: [], dashboardAhead: [], notOnRelay: [], stewards: [], stewardIssues: [], skipped: [], errors: [] });
+const empty = (dryRun: boolean): RelayReport => ({ dryRun, allocated: 0, created: [], assigned: [], stageChanges: [], reviewMoves: [], mismatches: [], eventsAdded: 0, unknownPeople: [], addedPeople: [], peopleIssues: [], reassigned: [], creatorDiffers: [], teamChanges: [], teamIssues: [], reopened: [], setBack: [], reviewDates: [], dashboardAhead: [], notOnRelay: [], stewards: [], stewardIssues: [], skipped: [], errors: [] });
 const stageIndex = (s: unknown) => CREATION_STAGES.findIndex(x => x === s);
 const creationStageOf = (item: { data: unknown }): string | null => {
   const v = ((item.data ?? {}) as Record<string, unknown>).creationStage;
@@ -510,6 +513,30 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
           byKey.set(a.key, item);
         }
         report.reviewMoves.push({ key: a.key, from: statusDef(mod, from).label, to: statusDef(mod, status).label });
+      }
+      // Past its review here with no review date (a later stage was set by hand): the dates come from the relay's review times.
+      const data = (item.data ?? {}) as Record<string, unknown>;
+      const dates = moves.length ? null : reviewDatesFromRelay({ part: journeyPart(mod, status), reviewDate: data.reviewDate, submittedAt: data.submittedAt, publish, upForReviewAt: events.filter(e => e.kind === 'publish' && e.what === 'up_for_review').map(e => e.at) });
+      if (dates) {
+        const cal = await workCalendar();
+        const patch: Record<string, string> = { reviewDate: dayKey(dates.reviewAt, cal.tz) };
+        if (dates.submittedAt) Object.assign(patch, { submittedAt: dayKey(dates.submittedAt, cal.tz), submittedHalf: halfOfDay(dates.submittedAt, cal) });
+        report.reviewDates!.push({ key: a.key, reviewDate: patch.reviewDate, ...(patch.submittedAt ? { submittedAt: patch.submittedAt } : {}) });
+        if (!dryRun) {
+          await updateFields(ACTOR, item.id, patch, { at: await inOrder(item.id, dates.reviewAt), note: 'Review dates from the relay (ready from content)' });
+          // The stage times the reports read: only the ones still empty.
+          const now = await db.workItem.findUniqueOrThrow({ where: { id: item.id }, select: { approvedAt: true, firstReviewAt: true, lastSubmittedAt: true, reviewRounds: true, data: true } });
+          await db.workItem.update({
+            where: { id: item.id },
+            data: {
+              ...(now.approvedAt ? {} : { approvedAt: dates.reviewAt }),
+              ...(now.firstReviewAt ? {} : { firstReviewAt: dates.reviewAt }),
+              ...(now.lastSubmittedAt ? {} : { lastSubmittedAt: dates.submittedAt ?? dates.reviewAt, reviewRounds: Math.max(1, now.reviewRounds) }),
+            },
+          });
+          item = { ...item, data: now.data };
+          byKey.set(a.key, item);
+        }
       }
       const text = relayMismatch(status, journeyPart(mod, status), publish.status);
       // Not a flag when the stage here changed after the relay's status and the relay has been told (its dashboard log holds it).
