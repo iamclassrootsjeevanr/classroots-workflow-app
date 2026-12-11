@@ -305,3 +305,10 @@ Why: with the old name only, a journey the relay marked `ready_from_content` did
 - Renamed: Closure due → **Review closure due**, Delay → **Review delay** (Journey only, `labels.delay`). The due date is Review date + 1 working day and the delay stops when the review closes, so both are about the review, not the whole journey.
 - Kept: Creation stage, Status, the people, Picked up, Submitted for review, Days taken, Review date, Last update, Links.
 - My reading, not Jeevan's words: which columns to remove, add and rename. Not done: a due date for the dashboard flow (design standardization and after have none), which would need a rule from Jeevan.
+
+## 2026-12-11 · A developer has no relay cards on the Overview
+- Jeevan, 11 Dec 2026 (screenshot of a developer's Overview, Relay flow 0 in every card): "for roles which comes later don't need the relay cards name those roles then i will permit to remove those". I named Developer and QA; he answered "remove for developer". QA keeps both flows.
+- Rule (`flowsShownTo`, `src/lib/flows.ts`): a person who sees everything (admin, Everything data) sees every flow. A person with own data sees a flow when a role of theirs can make a move from one of its stages (creator: work, reviewer: review, steward: assign), or when the flow holds an item of theirs. The Developer role has own data and no capability, so it has no relay cards and no "0 on the relay" in the page subtitle. No role key is named in the code: a role an admin makes follows the same rule.
+- Not hidden: a developer's journey that QA sent back to its creator is In corrections (relay flow); the relay cards show again with it.
+- Not changed: the Flow and Step filters of the list, and the Relay board (already only for Everything data).
+- Checked with the role data of a copy of live: Developer (own, no capability, 19 journeys) → Dashboard only; SME creator (own, work) → both; Steward and people with Everything data → both. Not seen in the browser as a developer: the local sign-in session was gone.

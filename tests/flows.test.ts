@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { flowOfStatus, flowStatuses, flowTally, pickedSteps, shownSteps, stepOf } from '@/lib/flows';
+import type { Capability } from '@/lib/access-core';
+import { actsInFlow, flowOfStatus, flowStatuses, flowsShownTo, flowTally, pickedSteps, shownSteps, stepOf } from '@/lib/flows';
 import { itemsWhere } from '@/lib/items-where';
 import { applyStageConfig } from '@/lib/stages';
 import { journeyApplet } from '@/modules/journey-applet/definition';
@@ -77,6 +78,24 @@ describe("Journey's two flows", () => {
     // It is still a step of the flow: a journey there is counted, and the list can filter on it.
     expect(flowTally(flows, [{ status: 'closed' }])[0].total).toBe(1);
     expect(pickedSteps(flows, 'ready')).toHaveLength(1);
+  });
+
+  it('a developer has no relay cards; every other role keeps both flows (11 Dec 2026)', () => {
+    const caps = (...c: Capability[]) => new Set<Capability>(c);
+    const shown = (who: { seesAll: boolean; capabilities: ReadonlySet<Capability> }, items: { status: string }[] = []) => flowsShownTo(flowTally(flows, items), mod.transitions, who).map(f => f.flow.key);
+    // The Developer role: own data, no capability. Its journeys reach it when the review is closed.
+    expect(shown({ seesAll: false, capabilities: caps() }, [{ status: 'design_standardization' }])).toEqual(['dashboard']);
+    expect(shown({ seesAll: false, capabilities: caps() })).toEqual(['dashboard']);
+    // A journey of theirs that QA sent back to its creator is in corrections: the relay cards come back with it.
+    expect(shown({ seesAll: false, capabilities: caps() }, [{ status: 'changes_asked' }, { status: 'last_look' }])).toEqual(['relay', 'dashboard']);
+    // Creator, reviewer and steward act in the relay flow, with own data too.
+    for (const c of ['work', 'review', 'assign'] as const) expect(shown({ seesAll: false, capabilities: caps(c) }), c).toEqual(['relay', 'dashboard']);
+    // A person who sees everything (QA, program manager, admin) sees every flow.
+    expect(shown({ seesAll: true, capabilities: caps() })).toEqual(['relay', 'dashboard']);
+    expect(shown({ seesAll: true, capabilities: caps('qa') })).toEqual(['relay', 'dashboard']);
+    expect(actsInFlow(relay, mod.transitions, caps('qa'))).toBe(false);
+    expect(actsInFlow(dashboard, mod.transitions, caps('qa'))).toBe(true);
+    expect(actsInFlow(dashboard, mod.transitions, caps())).toBe(true);
   });
 
   it('a stage an admin adds falls in the flow it sits in; a skipped stage of the dashboard flow has no step', () => {
