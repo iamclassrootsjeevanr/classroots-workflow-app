@@ -7,8 +7,10 @@ import { feedTouched, isTouched, parseFeed, toolUnavailable, type FeedCursor, ty
 import { chapterFeedCursor, chapterFeedRows, keptChapterCursor } from '@/lib/relay-chapters';
 import { allocationEventId } from '@/lib/relay-holder';
 import { journeyNameUpdates, NAME_FEED_SOURCE, relayJourneyNames } from '@/lib/relay-names';
-import { isRelayCut, recutFollow, relayStandings, type RelayStanding } from '@/lib/relay-standing';
-import { RELAY_CUT_NOTE, relayAllocationChapters, relayCutJourneys } from '@/lib/relay-cut';
+import { isRelayCut, recutFollow, RELAY_NEW_NOTE, RELAY_TODO_NOTE, relayStandings, todoFollow, type RelayStanding } from '@/lib/relay-standing';
+import { RELAY_CUT_NOTE, relayAllocationChapters, relayCameBack, relayCutJourneys, relayRemovedJourneys } from '@/lib/relay-cut';
+import { stepOf } from '@/lib/flows';
+import { parseProjectSnapshot, planCheck, planCheckLine, planIsWhole, type PlanCheck, type RelayPlan } from '@/lib/relay-plan';
 import { relayMismatch, reopenFollow, reopenLine, reopenStanding, reviewDatesFromRelay, reviewMoves, SUBMIT_MOVES, type RelayRow } from '@/lib/relay-review';
 import { dayKey, halfOfDay } from '@/lib/time';
 import { shortKey } from '@/lib/notifications-core';
@@ -23,7 +25,7 @@ import type { RelayClient } from '../relay/client';
 import { notify, stewardIds } from './notifications';
 import { relaySettled } from './relay-push';
 import { addTeamMember } from './teams';
-import { assign, changeStatus, createItemTx, relayArchive, relayRename, updateFields, type ChangeActor } from './work-items';
+import { assign, changeStatus, createItemTx, relayArchive, relayRename, relayRestart, updateFields, type ChangeActor } from './work-items';
 
 /**
  * Pull the journey relay's ledger into the dashboard. The relay feeds creation (who holds a journey, its Creation stage, its approvals);
@@ -80,9 +82,15 @@ export type RelayReport = {
   dashboardAhead: { key: string; dashboard: string; relay: string }[];
   /** Dashboard journeys the relay has no allocation for (old tracker imports). */
   notOnRelay: string[];
-  /** Journeys the relay cut, archived here (made by the relay, never started); `cutBack`: archived so, allocated again, restored. */
+  /** Journeys the relay cut, archived here (at any stage; the relay owns the plan); `cutBack`: archived so, in the relay's plan again, restored. */
   cut?: string[];
   cutBack?: string[];
+  /** Journeys that started again here: the relay's state went back to Not started (`todo`), or the relay took a cut journey back as a new one (`new`). */
+  restarted?: { key: string; from: string; how: 'todo' | 'new' }[];
+  /** In the relay's plan with nobody holding them: kept here with no creator. */
+  unheld?: string[];
+  /** The dashboard's numbers against the relay's project page, checked in every run (`line` says it in words). */
+  numbers?: PlanCheck & { at: string | null; line: string };
   /** Journeys whose Creation stage went back because the relay set the stage back with no reopen (a scope done again). */
   setBack?: { key: string; from: string; to: string }[];
   /** Journeys past their review with no review date: the dates filled from the relay's review times. */
@@ -105,8 +113,11 @@ export type RelayReport = {
   feed?: { mode: 'feed' | 'full' | 'off'; events: number; read: number };
 };
 
-const empty = (dryRun: boolean): RelayReport => ({ dryRun, allocated: 0, created: [], assigned: [], stageChanges: [], reviewMoves: [], mismatches: [], eventsAdded: 0, unknownPeople: [], addedPeople: [], peopleIssues: [], reassigned: [], creatorDiffers: [], teamChanges: [], teamIssues: [], reopened: [], setBack: [], reviewDates: [], dashboardAhead: [], notOnRelay: [], stewards: [], stewardIssues: [], skipped: [], errors: [] });
+const empty = (dryRun: boolean): RelayReport => ({ dryRun, allocated: 0, created: [], assigned: [], stageChanges: [], reviewMoves: [], mismatches: [], eventsAdded: 0, unknownPeople: [], addedPeople: [], peopleIssues: [], reassigned: [], creatorDiffers: [], teamChanges: [], teamIssues: [], reopened: [], setBack: [], reviewDates: [], dashboardAhead: [], notOnRelay: [], restarted: [], unheld: [], stewards: [], stewardIssues: [], skipped: [], errors: [] });
 const stageIndex = (s: unknown) => CREATION_STAGES.findIndex(x => x === s);
+/** What the sync reads of each journey here. */
+const ITEM_SELECT = { id: true, externalKey: true, title: true, status: true, ownerId: true, archivedAt: true, assigneeId: true, groupKey: true, data: true, firstStartedAt: true, approvedAt: true, assignee: { select: { name: true } }, events: { where: { type: 'CREATED' }, select: { source: true }, take: 1 } } satisfies Prisma.WorkItemSelect;
+
 const creationStageOf = (item: { data: unknown }): string | null => {
   const v = ((item.data ?? {}) as Record<string, unknown>).creationStage;
   return typeof v === 'string' && v ? v : null;
@@ -189,7 +200,7 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
 
   const allocReply = await client.allocations();
   const [items, users, chapters, cal] = await Promise.all([
-    db.workItem.findMany({ where: { workTypeId: wt.id }, select: { id: true, externalKey: true, title: true, status: true, ownerId: true, archivedAt: true, assigneeId: true, groupKey: true, data: true, firstStartedAt: true, assignee: { select: { name: true } }, events: { where: { type: 'CREATED' }, select: { source: true }, take: 1 } } }),
+    db.workItem.findMany({ where: { workTypeId: wt.id }, select: ITEM_SELECT }),
     db.user.findMany({ where: { active: true }, select: { id: true, email: true, name: true } }),
     db.chapter.findMany({ select: { id: true, code: true } }),
     workCalendar(),
@@ -212,6 +223,20 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
   const nextNames = only ? null : await readStates(client, report, saved?.names ?? null);
   const standing: Record<string, RelayStanding> = nextNames?.standing ?? saved?.names?.standing ?? {};
   const standingOf = (key: string) => standing[key.toUpperCase()] ?? null;
+  // The relay's project plan (what its project page draws): which journeys exist, and each one's state. Read in every run.
+  const plan = only ? null : await readPlan(client, report);
+  const planKeys = plan ? new Set(plan.journeys.map(j => j.key.toUpperCase())) : null;
+  const inPlan = (key: string): boolean | null => (planKeys ? planKeys.has(key.toUpperCase()) : null);
+  // A journey in the plan that nobody holds yet is kept here too, with no creator: the dashboard has every journey the relay has.
+  const unheld = new Set<string>();
+  for (const j of plan?.journeys ?? []) {
+    const key = j.key.toUpperCase();
+    if (relayKeys.has(key)) continue;
+    unheld.add(key);
+    relayKeys.add(key);
+    allocations.push({ key, level: 'journey', email: null, name: null, title: null, at: null, team: null });
+  }
+  report.unheld = [...unheld].sort();
   // A journey the relay cut, or one it does not allocate: kept here when work was started, and said so.
   if (!only) report.notOnRelay = items.filter(i => !i.archivedAt && parseJourneyKey(i.externalKey) && (isRelayCut(standingOf(i.externalKey)) || !relayKeys.has(i.externalKey.toUpperCase()))).map(i => i.externalKey).sort();
   if (!only) await followCuts();
@@ -286,32 +311,46 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
     }
   }
 
-  /** Archive the journeys the relay cut; bring back one archived so that the relay allocates again (before syncOne skips it). */
+  /**
+   * The relay owns the plan. A journey it cut is archived here at any stage; a journey archived so that is in the plan again
+   * comes back (before syncOne skips it): as it was when the relay carries on with it, from the start when the relay starts it again.
+   */
   async function followCuts() {
     try {
-      const cut = relayCutJourneys(
-        items.map(i => ({ key: i.externalKey, status: i.status, archived: Boolean(i.archivedAt), started: Boolean(i.firstStartedAt), madeByRelay: i.events[0]?.source === 'RELAY' })),
+      const removed = relayRemovedJourneys(items.map(i => ({ key: i.externalKey, archived: Boolean(i.archivedAt), cut: isRelayCut(standingOf(i.externalKey)), inPlan: inPlan(i.externalKey) })));
+      // A journey the relay has no state row for: archived only when it was made by the relay and never started (as before).
+      const never = relayCutJourneys(
+        items.filter(i => !standingOf(i.externalKey)).map(i => ({ key: i.externalKey, status: i.status, archived: Boolean(i.archivedAt), started: Boolean(i.firstStartedAt), madeByRelay: i.events[0]?.source === 'RELAY' })),
         relayKeys,
         relayAllocationChapters(allocationKeys(allocReply)),
         mod.initialStatus,
       );
+      const cut = [...new Set([...removed, ...never])].sort();
       report.cut = cut;
       report.notOnRelay = report.notOnRelay.filter(k => !cut.includes(k));
-      const archivedBack = items.filter(i => i.archivedAt && relayKeys.has(i.externalKey.toUpperCase()));
-      const lastArchive = archivedBack.length
-        ? await db.workItemEvent.findMany({ where: { itemId: { in: archivedBack.map(i => i.id) }, field: 'archivedAt' }, orderBy: { at: 'desc' }, select: { itemId: true, note: true } })
+      const archived = items.filter(i => i.archivedAt && parseJourneyKey(i.externalKey));
+      const lastArchive = archived.length
+        ? await db.workItemEvent.findMany({ where: { itemId: { in: archived.map(i => i.id) }, field: 'archivedAt' }, orderBy: { at: 'desc' }, select: { itemId: true, note: true } })
         : [];
-      const back = archivedBack.filter(i => lastArchive.find(e => e.itemId === i.id)?.note === RELAY_CUT_NOTE);
-      report.cutBack = back.map(i => i.externalKey).sort();
+      const back = archived.flatMap(i => {
+        const s = standingOf(i.externalKey);
+        const how = relayCameBack({ archivedByCut: lastArchive.find(e => e.itemId === i.id)?.note === RELAY_CUT_NOTE, state: s?.state ?? null, inCut: s ? s.inCut : null, allocated: relayKeys.has(i.externalKey.toUpperCase()), inPlan: inPlan(i.externalKey) });
+        return how ? [{ i, how }] : [];
+      });
+      report.cutBack = back.map(b => b.i.externalKey).sort();
+      for (const { i, how } of back) {
+        if (how === 'new' && (i.status !== mod.initialStatus || creationStageOf(i))) report.restarted!.push({ key: i.externalKey, from: statusDef(mod, i.status).label, how: 'new' });
+      }
       if (dryRun) return;
       for (const key of cut) {
         const i = byKey.get(key.toUpperCase())!;
         await relayArchive(ACTOR, i.id, true, RELAY_CUT_NOTE);
         i.archivedAt = new Date();
       }
-      for (const i of back) {
-        await relayArchive(ACTOR, i.id, false, 'Allocated again on the relay');
-        i.archivedAt = null;
+      for (const { i, how } of back) {
+        await relayArchive(ACTOR, i.id, false, how === 'new' ? RELAY_NEW_NOTE : 'In the relay\'s plan again');
+        if (how === 'new') await relayRestart(ACTOR, i.id, RELAY_NEW_NOTE);
+        Object.assign(i, await db.workItem.findUniqueOrThrow({ where: { id: i.id }, select: ITEM_SELECT }));
       }
     } catch (e) {
       report.errors.push({ key: 'cut journeys', error: e instanceof Error ? e.message : String(e) });
@@ -321,6 +360,9 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
   async function syncOne(a: RelayAllocation) {
     let item = byKey.get(a.key);
     const existed = Boolean(item);
+    const relayState = standingOf(a.key);
+    // A journey the relay cut is not read, and not made here, even while an allocation row still names it.
+    if (isRelayCut(relayState) && inPlan(a.key) !== true) return;
     if (item?.archivedAt) {
       report.skipped.push(`${a.key} is deleted in the dashboard`);
       return;
@@ -341,7 +383,7 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
           if (assigneeId) await notify(tx, assigneeId, { kind: 'item.assigned', title: `Journey allocated to you: ${shortKey(a.key)}`, body: row.title, href: `/w/${JOURNEY}/${row.id}` });
           return row;
         });
-        item = { id: created.id, externalKey: a.key, title: created.title, status: created.status, ownerId: created.ownerId, archivedAt: null, assigneeId, groupKey: parsed.chapter, data: created.data, firstStartedAt: created.firstStartedAt, assignee: null, events: [{ source: 'RELAY' as const }] };
+        item = { id: created.id, externalKey: a.key, title: created.title, status: created.status, ownerId: created.ownerId, archivedAt: null, assigneeId, groupKey: parsed.chapter, data: created.data, firstStartedAt: created.firstStartedAt, approvedAt: null, assignee: null, events: [{ source: 'RELAY' as const }] };
         byKey.set(a.key, item);
       }
     } else if (assigneeId && !item.assigneeId) {
@@ -369,7 +411,23 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
       }
     }
 
-    if (item && !dryRun) {
+    // The relay's own state says Not started while the journey here is further on: it starts again here.
+    const relayTodo = Boolean(relayState && relayState.inCut && relayState.state === 'todo');
+    if (relayTodo && item && existed && (item.status !== mod.initialStatus || creationStageOf(item))) {
+      const lastHere = await db.workItemEvent.findFirst({ where: { itemId: item.id, source: 'APP', OR: [{ type: 'STATUS_CHANGED' }, { type: 'FIELD_CHANGED', field: 'creationStage' }] }, orderBy: { at: 'desc' }, select: { at: true } });
+      const follow = todoFollow({ standing: relayState, ahead: true, reviewClosed: Boolean(item.approvedAt) || ['closed', 'after', 'done'].includes(journeyPart(mod, item.status)), lastHereAt: lastHere?.at ?? null });
+      if (follow) {
+        const stage = creationStageOf(item);
+        report.restarted!.push({ key: a.key, from: [statusDef(mod, item.status).label, stage].filter(Boolean).join(' · '), how: 'todo' });
+        if (!dryRun) {
+          await relayRestart(ACTOR, item.id, RELAY_TODO_NOTE, await inOrder(item.id, follow.at));
+          item = await db.workItem.findUniqueOrThrow({ where: { id: item.id }, select: ITEM_SELECT });
+          byKey.set(a.key, item);
+        }
+      }
+    }
+
+    if (item && !dryRun && !unheld.has(a.key)) {
       const eventId = allocationEventId(a.key, a.email, a.at);
       if (!keptAllocations.has(`${item.id}|${eventId}`)) {
         await db.relayEvent.createMany({ data: [{ itemId: item.id, eventId, kind: 'allocation', what: a.email ? 'Allocated' : 'Released', approver: a.email, at: a.at ?? new Date() }], skipDuplicates: true });
@@ -414,6 +472,8 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
     await syncReopen(publishText);
 
     async function syncStage() {
+      // Not started on the relay: stage rows that no longer count there move nothing here.
+      if (relayTodo) return;
       // Reopened on the relay and ahead here: the Creation stage follows the relay back, unless it was changed here after the reopen.
       if (stageNow && events.some(e => e.kind === 'reopen') && (meta.reopenedAbove || (stage && stageIndex(stageNow) > stageIndex(stage)))) {
         const lastHere = item ? await db.workItemEvent.findFirst({ where: { itemId: item.id, type: 'FIELD_CHANGED', field: 'creationStage', source: 'APP' }, orderBy: { at: 'desc' }, select: { at: true } }) : null;
@@ -554,6 +614,26 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
   if (!only) await nameChapters(client, report, dryRun);
   if (nextNames) await nameJourneys(report, dryRun, wt.id, nextNames.byKey, saved?.names?.byKey ?? {});
 
+  // The project numbers, checked in every run: the dashboard's open journeys against the relay's plan, one by one.
+  if (plan) {
+    try {
+      const flows = mod.flows ?? [];
+      const rows = await db.workItem.findMany({ where: { workTypeId: wt.id, archivedAt: null, parentId: null }, select: { externalKey: true, status: true, data: true, approvedAt: true } });
+      const here = rows
+        .filter(r => parseJourneyKey(r.externalKey))
+        .map(r => {
+          const at = stepOf(flows, { status: r.status, data: (r.data ?? {}) as Record<string, unknown> });
+          // Past the review (the dashboard flow), or back from QA: the relay's state for it is Ready from content.
+          const state = !at ? null : r.approvedAt || at.flow.key !== 'relay' || at.step.key === 'ready' ? 'done' : at.step.key;
+          return { key: r.externalKey.toUpperCase(), state };
+        });
+      const check = planCheck(plan, here);
+      report.numbers = { ...check, at: plan.at, line: planCheckLine(check) };
+    } catch (e) {
+      report.errors.push({ key: 'project numbers', error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
   if (!dryRun) {
     const ok = report.errors.length === 0;
     // The cursor moves only after a clean run of every key; one journey's run leaves it where it was.
@@ -680,6 +760,24 @@ async function syncTeams(workTypeId: string, holders: { userId: string; team: st
  * last run stopped, and keeps the latest of each per journey. A cursor saved before standings were kept reads the rows again from
  * the first, once. Returns what to keep, or null when the relay has no feed.
  */
+/** The relay's project plan. A relay without it (older), or a reply that does not add up to its own totals, gives none: nothing is decided from it. */
+async function readPlan(client: RelayClient, report: RelayReport): Promise<RelayPlan | null> {
+  if (!client.projectSnapshot) return null;
+  try {
+    const plan = parseProjectSnapshot(await client.projectSnapshot());
+    if (!plan) return null;
+    if (!planIsWhole(plan)) {
+      report.errors.push({ key: 'project numbers', error: `The relay's project numbers do not add up (${plan.journeys.length} journeys listed, ${plan.cut ?? '?'} counted): not used in this run.` });
+      return null;
+    }
+    return plan;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (!toolUnavailable(message)) report.errors.push({ key: 'project numbers', error: message });
+    return null;
+  }
+}
+
 async function readStates(client: RelayClient, report: RelayReport, saved: SyncCursor['names']): Promise<NonNullable<SyncCursor['names']> | null> {
   if (!client.syncFeed) return null;
   try {

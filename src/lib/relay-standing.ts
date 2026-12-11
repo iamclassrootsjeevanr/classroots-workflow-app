@@ -79,3 +79,22 @@ export function recutFollow(a: { here: string | null; relayStage: string | null;
   if (Number.isNaN(at.getTime()) || (a.lastHereAt && at.getTime() <= a.lastHereAt.getTime())) return null;
   return { to: a.relayStage, at, note: `Set back on the relay to ${a.relayStage}` };
 }
+
+/** The note on a journey that started again because the relay's state went back to Not started. */
+export const RELAY_TODO_NOTE = 'Not started on the relay again';
+/** The note on a journey the relay cut and then took into a cut again, starting from nothing. */
+export const RELAY_NEW_NOTE = 'Added again on the relay as a new journey';
+
+/**
+ * The relay's own state of a journey went back to Not started (its approvals were taken back, or its scope was cut again), and
+ * the journey here is further on: it starts again here. Only before the review is closed (after that the dashboard flow owns the
+ * journey), and only when the relay changed its state after the last stage change a person made here: a later change made here
+ * stands, and the numbers check names the journey instead. Null when there is nothing to follow.
+ */
+export function todoFollow(a: { standing: RelayStanding | null | undefined; ahead: boolean; reviewClosed: boolean; lastHereAt: Date | null }): { at: Date } | null {
+  const s = a.standing;
+  if (!s || !s.inCut || s.state !== 'todo' || !a.ahead || a.reviewClosed) return null;
+  const at = new Date(s.at);
+  if (Number.isNaN(at.getTime()) || (a.lastHereAt && at.getTime() <= a.lastHereAt.getTime())) return null;
+  return { at };
+}

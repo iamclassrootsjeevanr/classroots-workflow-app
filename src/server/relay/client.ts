@@ -14,6 +14,8 @@ export interface RelayClient {
   dashboardLog?(args: { key?: string; after?: number; limit?: number }): Promise<unknown>;
   /** The relay's chapter list with each chapter's title (KG, read-only). Used only to name a chapter that has no name here. */
   chapters?(): Promise<unknown>;
+  /** Where the project stands, as the relay's project page draws it: every journey in the cut, with its state (src/lib/relay-plan.ts). */
+  projectSnapshot?(): Promise<unknown>;
 }
 
 export class RelayHttpError extends Error {}
@@ -104,5 +106,6 @@ export function httpRelayClient(): RelayClient {
     dashboardEvents: events => callAll('dashboard_event', { events }),
     dashboardLog: args => callAll('dashboard_log', args),
     chapters: () => callAll('kg_nm_list_chapters', {}),
+    projectSnapshot: () => callAll('project_snapshot', {}),
   };
 }

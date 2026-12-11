@@ -667,6 +667,42 @@ export async function relayArchive(actor: ChangeActor, itemId: string, archive: 
   });
 }
 
+/**
+ * The relay starts a journey again from nothing: its state went back to Not started, or it came back into a cut as a new journey.
+ * The journey goes back to the first stage here; what its earlier run stamped (dates, Creation stage, developer, review counts)
+ * is cleared and its open tickets are closed. The history keeps every line of the earlier run.
+ */
+export async function relayRestart(actor: ChangeActor, itemId: string, note: string, at?: Date) {
+  const cal = await workCalendar();
+  return db.$transaction(async tx => {
+    let item = await loadItem(tx, itemId);
+    const mod = requireModule(item.workType.key);
+    const now = at ?? new Date();
+    if (item.status !== mod.initialStatus) {
+      await changeStatusTx(tx, item, actor, mod.initialStatus, now, cal, { note });
+      item = await loadItem(tx, itemId);
+    }
+    // Every field a stage move stamps or sets, with its half-day field.
+    const stamped = new Set<string>();
+    for (const m of [...mod.statuses.map(s => s.next), ...mod.transitions]) for (const f of [...(m?.stamp ?? []), ...Object.keys(m?.set ?? {})]) stamped.add(f);
+    for (const f of mod.fields) if (f.halfOf && stamped.has(f.halfOf)) stamped.add(f.key);
+    const data = (item.data ?? {}) as Record<string, unknown>;
+    const clear = Object.fromEntries(mod.fields.filter(f => stamped.has(f.key) && data[f.key] != null).map(f => [f.key, null]));
+    if (Object.keys(clear).length) {
+      await updateFieldsTx(tx, item, actor, clear, now, cal, note);
+      item = await loadItem(tx, itemId);
+    }
+    if (item.firstStartedAt || item.lastSubmittedAt || item.firstReviewAt || item.approvedAt || item.completedAt || item.reviewRounds || item.developerId) {
+      await saveItem(tx, item, { firstStartedAt: null, lastSubmittedAt: null, firstReviewAt: null, approvedAt: null, completedAt: null, reviewRounds: 0, developerId: null });
+    }
+    const open = await tx.feedback.findMany({ where: { itemId, resolvedAt: null }, select: { id: true, ticketNo: true, title: true, body: true, round: true, createdAt: true } });
+    if (open.length) {
+      await tx.feedback.updateMany({ where: { id: { in: open.map(t => t.id) } }, data: { resolvedAt: now, closedById: actor.userId } });
+      for (const t of open) await ticketStateEvent(tx, itemId, actor, t, 'closed', now, note);
+    }
+  });
+}
+
 /** The relay sync names a journey that has no name here (or still carries the relay's earlier name). */
 export async function relayRename(actor: ChangeActor, itemId: string, title: string) {
   return db.$transaction(async tx => {
