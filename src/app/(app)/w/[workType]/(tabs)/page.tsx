@@ -9,7 +9,7 @@ import { formatDuration } from '@/lib/time';
 import { peopleNames } from '@/lib/role-names';
 import { lowerLabel } from '@/lib/text';
 import { itemsUrl } from '@/lib/items-url';
-import { flowTally, shownSteps } from '@/lib/flows';
+import { flowsShownTo, flowTally, shownSteps } from '@/lib/flows';
 import { WorkDoneCard } from '@/components/work-done';
 import { doneMetricsOf, metricsFor } from '@/lib/work-done';
 import { loadWorkDone } from '@/server/services/work-done';
@@ -54,7 +54,9 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const present = new Set(mod.statuses.map(s => s.category));
   const count = (c: StatusCategory) => d.items.filter(i => i.category === c).length;
   // A work type with flows (Journey: the relay's steps, then the dashboard's) shows a row of cards per flow, one card per step.
-  const flows = mod.flows?.length ? flowTally(mod.flows, d.items).map(f => ({ ...f, steps: shownSteps(f.steps) })) : null;
+  // A person with own data whose roles do not act in a flow (a developer and the relay flow) has no cards for it.
+  const seesAll = access.isAdmin || wtAccess.dataScope === 'ALL';
+  const flows = mod.flows?.length ? flowsShownTo(flowTally(mod.flows, d.items), mod.transitions, { seesAll, capabilities: wtAccess.capabilities }).map(f => ({ ...f, steps: shownSteps(f.steps) })) : null;
   const overdue = !mod.table?.hide?.includes('delay') && (
     <Kpi label="Overdue" value={d.kpis.overdue} icon="overdue" accent={d.kpis.overdue ? 'bad' : 'ok'} tone={d.kpis.overdue ? 'bad' : 'ok'} hint={`${d.kpis.dueThisWeek} due this week`} href={itemsUrl(key, { scope: 'overdue' })} />
   );

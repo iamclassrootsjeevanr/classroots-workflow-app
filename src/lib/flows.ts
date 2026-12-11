@@ -4,7 +4,8 @@
  * row of cards per flow, and the list filters by flow (`?flow=`) and by step (`?step=`). Pure (no DB): the list's database filter
  * is in `items-where.ts`.
  */
-import type { FlowDef, FlowStep } from '@/modules/types';
+import type { Capability } from './access-core';
+import type { Actor, FlowDef, FlowStep, Transition } from '@/modules/types';
 import { inList } from './items-url';
 
 type Row = { status: string; data?: Record<string, unknown> | null };
@@ -52,6 +53,26 @@ export function flowTally(flows: readonly FlowDef[], items: readonly Row[]): Flo
 
 /** The steps to show as cards or columns: a step items only pass through shows while an item is there. */
 export const shownSteps = <T extends { step: FlowStep; count: number }>(steps: readonly T[]): T[] => steps.filter(s => !s.step.passing || s.count > 0);
+
+/** What a move by the item's creator, reviewer or developer needs from a role: a capability, or nothing but being that person (the developer). */
+const SLOT_NEEDS: Partial<Record<Actor, Capability | null>> = { ASSIGNEE: 'work', OWNER: 'review', DEVELOPER: null };
+
+/** True when a role with these capabilities can make a move from a stage of this flow. */
+export function actsInFlow(flow: FlowDef, transitions: readonly Pick<Transition, 'from' | 'by'>[], capabilities: ReadonlySet<Capability>): boolean {
+  const from = new Set(flowStatuses(flow));
+  const can = (a: Actor) => (a in SLOT_NEEDS ? SLOT_NEEDS[a] == null || capabilities.has(SLOT_NEEDS[a]!) : capabilities.has(a as Capability));
+  return transitions.some(t => from.has(t.from) && t.by.some(can));
+}
+
+/**
+ * The flows a person sees cards for (Jeevan, 11 Dec 2026: a developer comes after the review and does not need the relay cards).
+ * A person who sees everything sees every flow. A person with own data sees the flows their roles act in, and any flow that
+ * holds an item of theirs (a journey of a developer that QA sent back to its creator is in corrections: it is not hidden).
+ */
+export function flowsShownTo<T extends { flow: FlowDef; total: number }>(tallies: readonly T[], transitions: readonly Pick<Transition, 'from' | 'by'>[], who: { seesAll: boolean; capabilities: ReadonlySet<Capability> }): T[] {
+  if (who.seesAll) return [...tallies];
+  return tallies.filter(f => f.total > 0 || actsInFlow(f.flow, transitions, who.capabilities));
+}
 
 /** The flows a `?flow=` value names (a comma list). */
 export const pickedFlows = (flows: readonly FlowDef[], value: string | undefined): FlowDef[] => (value ? flows.filter(f => inList(f.key, value)) : []);
