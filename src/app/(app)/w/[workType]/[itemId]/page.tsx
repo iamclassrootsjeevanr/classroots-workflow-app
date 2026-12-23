@@ -27,7 +27,7 @@ import { reviewDefaults } from '@/lib/teams';
 import { developerStage, nextActiveAfter } from '@/lib/stages';
 import { loadStewards, loadTeams } from '@/server/teams';
 import { approvalLabel } from '@/lib/relay-map';
-import { PUBLISH_LABEL, relayMismatch, reopenLine, reopenStanding } from '@/lib/relay-review';
+import { PUBLISH_LABEL, relayMismatch, reopenLine, reopenStanding, developerCorrects } from '@/lib/relay-review';
 import { relayHolderNote } from '@/lib/relay-holder';
 import { shortKey } from '@/lib/notifications-core';
 import { relayHolders } from '@/server/relay-holder';
@@ -140,7 +140,7 @@ export default async function ItemPage({ params }: { params: Promise<{ workType:
   const relayEvents = mod.teams ? await db.relayEvent.findMany({ where: { itemId: item.id }, orderBy: { at: 'asc' } }) : [];
   const relayPublishEvent = [...relayEvents].reverse().find(e => e.kind === 'publish' && !e.withdrawn) ?? null;
   const relayPublish = relayPublishEvent?.what ?? null;
-  const relayDiffers = mod.relayBoard && !item.archivedAt ? relayMismatch(item.status, journeyPart(mod, item.status), relayPublish) : null;
+  const relayDiffers = mod.relayBoard && !item.archivedAt ? relayMismatch(item.status, journeyPart(mod, item.status), relayPublish, null, developerCorrects(item.status, relayPublishEvent ? { status: relayPublish ?? '', at: relayPublishEvent.at } : null, item.approvedAt)) : null;
   // Not a note when the stage here changed after the relay's status and the relay has been told.
   const relayPublishNote = relayDiffers && !(await relaySettled(item.id, relayPublishEvent?.at ?? null)) ? relayDiffers : null;
   // Reopened on the relay while in review or later here: the stage here is not moved back, so the journey says so until it is shipped again.

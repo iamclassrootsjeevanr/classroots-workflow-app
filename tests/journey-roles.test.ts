@@ -113,7 +113,7 @@ describe('Coordinator', () => {
   });
   it('moves the after-steps, the last look too, and sends a journey back from QA with feedback', () => {
     expect(moves(inChapter, 'closed')).toEqual(['design_standardization']);
-    expect(moves(inChapter, 'design_standardization')).toEqual(['last_look']); // a coordinator may also press Design done (the developer does by default)
+    expect(moves(inChapter, 'design_standardization').sort()).toEqual(['changes_asked', 'last_look']); // a coordinator may also press Design done (the developer does by default), or send the correction to the creator
     expect(moves(inChapter, 'last_look').sort()).toEqual(['design_check', 'design_standardization']); // 24 Nov 2026: a steward can do the last look
     expect(moves(otherChapter, 'last_look')).toEqual([]); // not outside their chapters and teams
     expect(moves(inChapter, 'design_check').sort()).toEqual(['design_standardization', 'video_replacement']); // the steward checks the design with the reviewer
@@ -254,14 +254,16 @@ describe('QA (26 Nov 2026)', () => {
   const qa = ctxFor(['qa']);
   const at = (from: string) => allowedTransitions(mod, from, qa);
 
-  it('acts at User testing and QA only: marks done, or sends back with a ticket to the creator or the developer', () => {
+  it('acts at User testing and QA: marks done, or sends back with a ticket to the creator or the developer; a correction with the developer can go to the creator', () => {
     expect(hasCap(qa, 'qa')).toBe(true);
     expect(moves(qa, 'user_testing_qa').sort()).toEqual(['changes_asked', 'design_standardization', 'done']);
     expect(at('user_testing_qa').filter(t => t.requires === 'feedback').map(t => [t.label, t.to])).toEqual([
       ['Send to creator', 'changes_asked'],
       ['Send to developer', 'design_standardization'],
     ]);
-    for (const s of mod.statuses.map(x => x.key).filter(k => k !== 'user_testing_qa')) expect(moves(qa, s), s).toEqual([]);
+    // A correction after the design is the developer's by default; QA or the steward can send it to the creator (23 Dec 2026).
+    expect(at('design_standardization').map(t => [t.label, t.to, t.requires])).toEqual([['Send to creator', 'changes_asked', 'feedback']]);
+    for (const s of mod.statuses.map(x => x.key).filter(k => k !== 'user_testing_qa' && k !== 'design_standardization')) expect(moves(qa, s), s).toEqual([]);
     expect(editable(qa)).toEqual([]);
   });
   it('writes a ticket as QA and can chat', () => {

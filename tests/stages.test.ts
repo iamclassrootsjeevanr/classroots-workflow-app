@@ -37,7 +37,7 @@ describe('applyStageConfig with code defaults', () => {
     expect(ds.state).toBe('active');
     expect(ds.category).toBe('active');
     expect(moves(mod, 'closed')).toEqual(['Send to design standardization→design_standardization']);
-    expect(moves(mod, 'design_standardization')).toEqual(['Design done→last_look']);
+    expect(moves(mod, 'design_standardization')).toEqual(['Send to creator→changes_asked', 'Design done→last_look']);
   });
 
   it('locks first, last, side and marked stages; APK stages have no forward move so all are locked', () => {
@@ -67,7 +67,7 @@ describe('admin stage changes', () => {
 
   it('resuming a paused stage gives its button back', () => {
     const mod = applyStageConfig(base, [row('design_standardization', { state: 'active' })]);
-    expect(moves(mod, 'design_standardization')).toEqual(['Design done→last_look']);
+    expect(moves(mod, 'design_standardization')).toEqual(['Send to creator→changes_asked', 'Design done→last_look']);
     expect(mod.statuses.find(s => s.key === 'design_standardization')?.category).toBe('active');
   });
 

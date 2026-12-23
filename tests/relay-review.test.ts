@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appletFixesText, relayMismatch, relayStageLabel, reopenFollow, reopenLine, reopenStanding, reviewMoves } from '@/lib/relay-review';
+import { appletFixesText, relayMismatch, relayStageLabel, reopenFollow, reopenLine, reopenStanding, reviewMoves, developerCorrects } from '@/lib/relay-review';
 import { parseStatus, parseStatusMeta } from '@/lib/relay-map';
 import { applyStageConfig } from '@/lib/stages';
 import { journeyApplet, journeyPart } from '@/modules/journey-applet/definition';
@@ -33,11 +33,13 @@ describe('up for review on the relay moves the journey here', () => {
     expect(reviewMoves('review_in_progress', fix, null)).toEqual(['changes_asked']);
     expect(reviewMoves('correction_verification', fix, null)).toEqual(['changes_asked']);
     expect(reviewMoves('changes_asked', fix, null)).toEqual([]);
-    // Corrections asked on the relay after the review was closed: back to Changes asked from any stage after it.
-    for (const s of ['closed', 'design_standardization', 'last_look', 'design_check', 'video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']) expect(reviewMoves(s, fix, null), s).toEqual(['changes_asked']);
-    // A stage change made here after the relay's status stands.
+    // Corrections asked on the relay after the design is done: back to the developer (Design standardization).
+    for (const s of ['last_look', 'design_check', 'video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']) expect(reviewMoves(s, fix, null), s).toEqual(['design_standardization']);
+    // Already with the developer: no move.
+    for (const s of ['closed', 'design_standardization']) expect(reviewMoves(s, fix, null), s).toEqual([]);
+    // A stage change made here after the relay's status stands (the developer's Design done is not undone).
     expect(reviewMoves('last_look', fix, at('2026-11-21T09:00:00Z'))).toEqual([]);
-    expect(reviewMoves('last_look', fix, at('2026-11-19T09:00:00Z'))).toEqual(['changes_asked']);
+    expect(reviewMoves('last_look', fix, at('2026-11-19T09:00:00Z'))).toEqual(['design_standardization']);
     // A stage change made here after the relay's status stands.
     expect(reviewMoves('creating', fix, at('2026-11-21T09:00:00Z'))).toEqual([]);
   });
@@ -232,5 +234,29 @@ describe('review dates from the relay, for a journey past its review with none (
     expect(reviewDatesFromRelay({ ...base, publish: { status: 'up_for_review', at: ready.at } })).toBeNull();
     expect(reviewDatesFromRelay({ ...base, publish: { status: 'ready_from_content', at: null } })).toBeNull();
     expect(reviewDatesFromRelay({ ...base, publish: null })).toBeNull();
+  });
+});
+
+describe('corrections asked on the relay after the design: the developer has them', () => {
+  const closed = new Date('2026-11-16T09:20:00Z');
+  const fix = { status: 'corrections_wip', at: new Date('2026-12-18T13:01:00Z') };
+  it('is the developer\'s in Design standardization, when the relay asked after the review was closed', () => {
+    expect(developerCorrects('design_standardization', fix, closed)).toBe(true);
+    expect(developerCorrects('design_standardization', { ...fix, at: new Date('2026-11-11T14:24:00Z') }, closed)).toBe(false);
+    expect(developerCorrects('design_standardization', fix, null)).toBe(false);
+    expect(developerCorrects('last_look', fix, closed)).toBe(false);
+    expect(developerCorrects('design_standardization', { ...fix, status: 'ready_from_content' }, closed)).toBe(false);
+    expect(developerCorrects('design_standardization', null, closed)).toBe(false);
+  });
+  it('is not out of step while the developer has it, and is again after Design done', () => {
+    expect(relayMismatch('design_standardization', 'after', 'corrections_wip', null, true)).toBeNull();
+    expect(relayMismatch('design_standardization', 'after', 'corrections_wip')).toBe('Review closed here, still in corrections on the relay. Set the relay status: ready from content.');
+    expect(relayMismatch('last_look', 'after', 'corrections_wip')).toBe('Review closed here, still in corrections on the relay. Set the relay status: ready from content.');
+  });
+  it('the steward or QA can send a journey in Design standardization to the creator', () => {
+    const t = journeyApplet.transitions.find(x => x.from === 'design_standardization' && x.to === 'changes_asked');
+    expect(t?.label).toBe('Send to creator');
+    expect(t?.by).toEqual(['qa', 'assign']);
+    expect(t?.requires).toBe('feedback');
   });
 });
