@@ -248,15 +248,25 @@ describe('corrections asked on the relay after the design: the developer has the
     expect(developerCorrects('design_standardization', { ...fix, status: 'ready_from_content' }, closed)).toBe(false);
     expect(developerCorrects('design_standardization', null, closed)).toBe(false);
   });
-  it('is not out of step while the developer has it, and is again after Design done', () => {
+  it('holds through the developer\'s loop: the last look and the design check of a fix finished after the relay asked', () => {
+    const doneAfter = new Date('2026-12-24T06:00:00Z');
+    const doneBefore = new Date('2026-11-26T12:00:00Z');
+    for (const s of ['last_look', 'design_check']) {
+      expect(developerCorrects(s, fix, closed, doneAfter), s).toBe(true);
+      expect(developerCorrects(s, fix, closed, doneBefore), s).toBe(false); // the relay asked after that Design done: the journey goes back
+      expect(developerCorrects(s, fix, closed, null), s).toBe(false);
+    }
+    // After Design approved the loop is over: the relay must be told.
+    for (const s of ['video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done', 'closed', 'changes_asked']) expect(developerCorrects(s, fix, closed, doneAfter), s).toBe(false);
+  });
+  it('is not out of step while the developer\'s loop has it', () => {
     expect(relayMismatch('design_standardization', 'after', 'corrections_wip', null, true)).toBeNull();
+    expect(relayMismatch('last_look', 'after', 'corrections_wip', null, true)).toBeNull();
     expect(relayMismatch('design_standardization', 'after', 'corrections_wip')).toBe('Review closed here, still in corrections on the relay. Set the relay status: ready from content.');
     expect(relayMismatch('last_look', 'after', 'corrections_wip')).toBe('Review closed here, still in corrections on the relay. Set the relay status: ready from content.');
   });
-  it('the steward or QA can send a journey in Design standardization to the creator', () => {
-    const t = journeyApplet.transitions.find(x => x.from === 'design_standardization' && x.to === 'changes_asked');
-    expect(t?.label).toBe('Send to creator');
-    expect(t?.by).toEqual(['qa', 'assign']);
-    expect(t?.requires).toBe('feedback');
+  it('is the developer\'s loop, not the creator\'s: no move from the loop goes to the creator', () => {
+    for (const s of ['design_standardization', 'last_look', 'design_check']) expect(journeyApplet.transitions.filter(x => x.from === s && x.to === 'changes_asked'), s).toEqual([]);
+    for (const s of ['last_look', 'design_check']) expect(journeyApplet.transitions.some(x => x.from === s && x.to === 'design_standardization'), s).toBe(true);
   });
 });

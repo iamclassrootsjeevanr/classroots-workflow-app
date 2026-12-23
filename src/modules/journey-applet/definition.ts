@@ -179,9 +179,6 @@ export const journeyApplet: WorkTypeDefinition = {
     // a developer's fix walks the design steps and then goes to prod again.
     { from: 'user_testing_qa', to: 'changes_asked', by: [...QA], label: 'Send to creator', requires: 'feedback', set: { qaFix: 'Yes' } },
     { from: 'user_testing_qa', to: 'design_standardization', by: [...QA], label: 'Send to developer', requires: 'feedback' },
-    // A correction after the design is the developer's by default (also when the relay asks for it). QA or the steward can
-    // send it to the creator: the SME reviewer verifies the fix, and the journey comes back to design standardization.
-    { from: 'design_standardization', to: 'changes_asked', by: [...QA], label: 'Send to creator', requires: 'feedback' },
   ],
 
   fieldMoves: [{ field: 'creationStage', from: 'allocated', to: 'creating' }],
