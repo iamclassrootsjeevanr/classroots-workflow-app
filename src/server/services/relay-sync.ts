@@ -11,7 +11,7 @@ import { isRelayCut, recutFollow, RELAY_NEW_NOTE, RELAY_TODO_NOTE, relayStanding
 import { RELAY_CUT_NOTE, relayAllocationChapters, relayCameBack, relayCutJourneys, relayRemovedJourneys } from '@/lib/relay-cut';
 import { stepOf } from '@/lib/flows';
 import { parseProjectSnapshot, planCheck, planCheckLine, planIsWhole, type PlanCheck, type RelayPlan } from '@/lib/relay-plan';
-import { relayMismatch, reopenFollow, reopenLine, reopenStanding, reviewDatesFromRelay, reviewMoves, SUBMIT_MOVES, type RelayRow } from '@/lib/relay-review';
+import { relayMismatch, reopenFollow, reopenLine, reopenStanding, reviewDatesFromRelay, reviewMoves, SUBMIT_MOVES, type RelayRow, DEVELOPER_LOOP, DEVELOPER_FIX_STAGE } from '@/lib/relay-review';
 import { dayKey, halfOfDay } from '@/lib/time';
 import { shortKey } from '@/lib/notifications-core';
 import { nextActiveAfter } from '@/lib/stages';
@@ -23,7 +23,7 @@ import { workCalendar } from '../settings';
 import { refreshStages } from '../stages';
 import type { RelayClient } from '../relay/client';
 import { notify, stewardIds } from './notifications';
-import { relaySettled } from './relay-push';
+import { developerHasCorrections, relaySettled } from './relay-push';
 import { addTeamMember } from './teams';
 import { assign, changeStatus, createItemTx, relayArchive, relayRename, relayRestart, updateFields, type ChangeActor } from './work-items';
 
@@ -435,9 +435,14 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
       }
     }
 
-    if (touched && existed && item && !isTouched(a.key, touched)) {
+    // A journey the feed did not name is read all the same when the relay status kept here still has a move to make
+    // (a status this sync did not follow before): the gap closes in this run, not at the next full pass.
+    const owed = touched && existed && item && !isTouched(a.key, touched) ? lastPublish.get(item.id) : null;
+    const lastMoveHere = owed?.what ? await db.workItemEvent.findFirst({ where: { itemId: item!.id, type: 'STATUS_CHANGED', source: 'APP' }, orderBy: { at: 'desc' }, select: { at: true } }) : null;
+    const owedMoves = owed?.what ? reviewMoves(item!.status, { status: owed.what, at: owed.at }, lastMoveHere?.at ?? null) : [];
+    if (touched && existed && item && !isTouched(a.key, touched) && !owedMoves.length) {
       const p = lastPublish.get(item.id);
-      const text = p ? relayMismatch(item.status, journeyPart(mod, item.status), p.what) : null;
+      const text = p ? relayMismatch(item.status, journeyPart(mod, item.status), p.what, null, await developerHasCorrections(item, { status: p.what ?? '', at: p.at })) : null;
       const reopened = reopenLine(journeyPart(mod, item.status), reopenStanding(kept.get(item.id) ?? [], creationStageOf(item)));
       const said = [reopened, text && !(await relaySettled(item.id, p!.at)) ? text : null].filter(Boolean).join(' ');
       if (said) report.mismatches.push({ key: a.key, text: said });
@@ -554,8 +559,16 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
           status = now.status;
           const { id, ownerId, title } = item;
           const href = `/w/${JOURNEY}/${id}`;
-          // Closed → the developer; corrections → the creator; submitted → the reviewer.
-          const tell = closing ? now.developerId : corrections ? item.assigneeId : ownerId;
+          // Closed → the developer; corrections → the creator, or after the design the developer; submitted → the reviewer.
+          const toDeveloper = corrections && status === DEVELOPER_FIX_STAGE;
+          const tell = closing || toDeveloper ? now.developerId : corrections ? item.assigneeId : ownerId;
+          // Back to the developer with no developer on the journey: the chapter's stewards are told.
+          if (toDeveloper && !tell) {
+            const { groupKey } = item;
+            await db.$transaction(async tx => {
+              for (const userId of await stewardIds(tx, wt!.id, groupKey)) await notify(tx, userId, { kind: 'item.feedback', title: `Corrections asked on the relay, no developer: ${shortKey(a.key)}`, body: title, href });
+            });
+          }
           if (tell) {
             await db.$transaction(tx =>
               notify(
@@ -563,8 +576,10 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
                 tell,
                 closing
                   ? { kind: 'item.developer', title: `Check design standardization: ${shortKey(a.key)}`, body: title, href }
-                  : corrections
-                    ? { kind: 'item.feedback', title: `Changes asked on the relay: ${shortKey(a.key)}`, body: title, href }
+                  : toDeveloper
+                    ? { kind: 'item.feedback', title: `Corrections asked on the relay: ${shortKey(a.key)}`, body: title, href }
+                    : corrections
+                      ? { kind: 'item.feedback', title: `Changes asked on the relay: ${shortKey(a.key)}`, body: title, href }
                     : { kind: 'item.submitted', title: `${statusDef(mod, status).label}: ${shortKey(a.key)}`, body: title, href },
               ),
             );
@@ -598,7 +613,7 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
           byKey.set(a.key, item);
         }
       }
-      const text = relayMismatch(status, journeyPart(mod, status), publish.status);
+      const text = relayMismatch(status, journeyPart(mod, status), publish.status, null, await developerHasCorrections({ id: item.id, status, approvedAt: item.approvedAt }, publish));
       // Not a flag when the stage here changed after the relay's status and the relay has been told (its dashboard log holds it).
       return text && !(await relaySettled(item.id, publish.at)) ? text : null;
     }
@@ -618,13 +633,21 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
   if (plan) {
     try {
       const flows = mod.flows ?? [];
-      const rows = await db.workItem.findMany({ where: { workTypeId: wt.id, archivedAt: null, parentId: null }, select: { externalKey: true, status: true, data: true, approvedAt: true } });
+      const rows = await db.workItem.findMany({ where: { workTypeId: wt.id, archivedAt: null, parentId: null }, select: { id: true, externalKey: true, status: true, data: true, approvedAt: true } });
+      // The journeys in the developer's correction loop for corrections the relay asked for.
+      const inLoop = rows.filter(r => DEVELOPER_LOOP.includes(r.status));
+      const publishOf = new Map<string, { status: string; at: Date }>();
+      if (inLoop.length) for (const e of await db.relayEvent.findMany({ where: { kind: 'publish', withdrawn: false, itemId: { in: inLoop.map(r => r.id) } }, orderBy: { at: 'asc' }, select: { itemId: true, what: true, at: true } })) publishOf.set(e.itemId, { status: e.what ?? '', at: e.at });
+      const withDeveloper = new Set<string>();
+      for (const r of inLoop) if (await developerHasCorrections(r, publishOf.get(r.id) ?? null)) withDeveloper.add(r.id);
       const here = rows
         .filter(r => parseJourneyKey(r.externalKey))
         .map(r => {
           const at = stepOf(flows, { status: r.status, data: (r.data ?? {}) as Record<string, unknown> });
-          // Past the review (the dashboard flow), or back from QA: the relay's state for it is Ready from content.
-          const state = !at ? null : r.approvedAt || at.flow.key !== 'relay' || at.step.key === 'ready' ? 'done' : at.step.key;
+          // Past the review (the dashboard flow), or sent back by QA here: the relay's state for it is Ready from content.
+          // A journey the relay put back in corrections counts as In corrections: in Changes asked, or in the developer's
+          // correction loop (developerCorrects).
+          const state = !at ? null : withDeveloper.has(r.id) ? 'fix' : at.flow.key !== 'relay' || at.step.key === 'ready' || ((r.data ?? {}) as Record<string, unknown>).qaFix === 'Yes' ? 'done' : at.step.key;
           return { key: r.externalKey.toUpperCase(), state };
         });
       const check = planCheck(plan, here);

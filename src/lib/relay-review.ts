@@ -21,10 +21,34 @@ export const PUBLISH_LABEL: Record<string, string> = { up_for_review: 'Up for re
  * - "ready from content": the review is over on the relay, so it is closed here too (submitted and reviewed on the way, so the dates are
  *   stamped). Closing hands the journey to a developer for design standardization, as any closed review does.
  * - "corrections in progress": the relay's review asked for changes, so the journey goes to Changes asked here (submitted and review
- *   started on the way); one in Correction verification goes back to Changes asked (asked again).
+ *   started on the way); one in Correction verification goes back to Changes asked (asked again). After the design is done
+ *   (Last look to Done) the correction is the developer's by default (Jeevan, 23 Dec 2026): the journey goes back to Design
+ *   standardization, the stage a design send-back uses. It is the developer's correction loop, not the creator's: no move
+ *   from there sends it to the creator.
+ *   A journey that is in Closed or in Design standardization already is with the developer: it does not move.
  * Only when the relay's status is later than the last stage change made here: a later change in the dashboard stands (a reviewer who asks
  * for changes, or QA sending a journey back, is not undone by an older relay status).
  */
+/** The stage a correction after the design goes back to: the developer's. */
+export const DEVELOPER_FIX_STAGE = 'design_standardization';
+/** The stages after the design is done. */
+const AFTER_DESIGN = ['last_look', 'design_check', 'video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done'];
+
+/** The developer's correction loop: the fix, the last look at it, the design check. Each look can send it back to the developer. */
+export const DEVELOPER_LOOP = [DEVELOPER_FIX_STAGE, 'last_look', 'design_check'];
+
+/**
+ * The relay's corrections are in the developer's correction loop: the relay asked for corrections after the review was closed
+ * here, and the journey is in Design standardization, or in the last look or design check of a fix the developer finished after
+ * the relay asked (`designDoneAt`: the last Design done). The relay counts it as In corrections and so does the dashboard; it is
+ * not out of step. After Design approved the loop is over: the relay must be set to ready from content.
+ */
+export function developerCorrects(status: string, publish: RelayPublish | null, reviewClosedAt: Date | null, designDoneAt: Date | null = null): boolean {
+  if (!DEVELOPER_LOOP.includes(status) || publish?.status !== 'corrections_wip' || !publish.at || !reviewClosedAt) return false;
+  if (publish.at.getTime() <= reviewClosedAt.getTime()) return false;
+  return status === DEVELOPER_FIX_STAGE || (!!designDoneAt && designDoneAt.getTime() > publish.at.getTime());
+}
+
 export function reviewMoves(status: string, publish: RelayPublish | null, lastHereAt: Date | null): string[] {
   if (!publish || !publish.at) return [];
   if (lastHereAt && publish.at.getTime() <= lastHereAt.getTime()) return [];
@@ -39,6 +63,7 @@ export function reviewMoves(status: string, publish: RelayPublish | null, lastHe
     const at = ['allocated', ...toChanges].indexOf(status);
     if (at >= 0 && status !== 'changes_asked') return toChanges.slice(at);
     if (status === 'correction_verification') return ['changes_asked'];
+    if (AFTER_DESIGN.includes(status)) return [DEVELOPER_FIX_STAGE];
     return [];
   }
   if (publish.status === 'ready_from_content') {
@@ -120,8 +145,9 @@ export const isReopenNoteOnly = (text: string) => /^Reopened on the relay at [^.
  * What to do where the relay and the dashboard disagree, or null when they agree. `status` is the stage key, `part` its place in the line,
  * `reopen` a relay reopen that still stands (`reopenStanding`).
  */
-export function relayMismatch(status: string, part: ReviewPart, publish: string | null, reopen: RelayRow | null = null): string | null {
-  const lines = [reopenLine(part, reopen), publishMismatch(status, part, publish)].filter(Boolean);
+export function relayMismatch(status: string, part: ReviewPart, publish: string | null, reopen: RelayRow | null = null, withDeveloper = false): string | null {
+  // `withDeveloper` (developerCorrects): the relay's corrections are in the developer's correction loop, so the two agree.
+  const lines = [reopenLine(part, reopen), withDeveloper ? null : publishMismatch(status, part, publish)].filter(Boolean);
   return lines.length ? lines.join(' ') : null;
 }
 

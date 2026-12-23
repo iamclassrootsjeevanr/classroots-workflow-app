@@ -33,7 +33,7 @@ import { shortKey } from '@/lib/notifications-core';
 import { relayHolders } from '@/server/relay-holder';
 import { relayCutOf, relayStandingMap } from '@/server/relay-standing';
 import { RELAY_CUT_LABEL, relayCutLine } from '@/lib/relay-standing';
-import { relaySettled } from '@/server/services/relay-push';
+import { developerHasCorrections, relaySettled } from '@/server/services/relay-push';
 import { journeyPart } from '@/modules/journey-applet/definition';
 
 const EVENT_TEXT: Record<string, string> = {
@@ -140,7 +140,7 @@ export default async function ItemPage({ params }: { params: Promise<{ workType:
   const relayEvents = mod.teams ? await db.relayEvent.findMany({ where: { itemId: item.id }, orderBy: { at: 'asc' } }) : [];
   const relayPublishEvent = [...relayEvents].reverse().find(e => e.kind === 'publish' && !e.withdrawn) ?? null;
   const relayPublish = relayPublishEvent?.what ?? null;
-  const relayDiffers = mod.relayBoard && !item.archivedAt ? relayMismatch(item.status, journeyPart(mod, item.status), relayPublish) : null;
+  const relayDiffers = mod.relayBoard && !item.archivedAt ? relayMismatch(item.status, journeyPart(mod, item.status), relayPublish, null, await developerHasCorrections(item, relayPublishEvent ? { status: relayPublish ?? '', at: relayPublishEvent.at } : null)) : null;
   // Not a note when the stage here changed after the relay's status and the relay has been told.
   const relayPublishNote = relayDiffers && !(await relaySettled(item.id, relayPublishEvent?.at ?? null)) ? relayDiffers : null;
   // Reopened on the relay while in review or later here: the stage here is not moved back, so the journey says so until it is shipped again.
