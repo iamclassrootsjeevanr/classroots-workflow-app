@@ -435,7 +435,12 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
       }
     }
 
-    if (touched && existed && item && !isTouched(a.key, touched)) {
+    // A journey the feed did not name is read all the same when the relay status kept here still has a move to make
+    // (a status this sync did not follow before): the gap closes in this run, not at the next full pass.
+    const owed = touched && existed && item && !isTouched(a.key, touched) ? lastPublish.get(item.id) : null;
+    const lastMoveHere = owed?.what ? await db.workItemEvent.findFirst({ where: { itemId: item!.id, type: 'STATUS_CHANGED', source: 'APP' }, orderBy: { at: 'desc' }, select: { at: true } }) : null;
+    const owedMoves = owed?.what ? reviewMoves(item!.status, { status: owed.what, at: owed.at }, lastMoveHere?.at ?? null) : [];
+    if (touched && existed && item && !isTouched(a.key, touched) && !owedMoves.length) {
       const p = lastPublish.get(item.id);
       const text = p ? relayMismatch(item.status, journeyPart(mod, item.status), p.what) : null;
       const reopened = reopenLine(journeyPart(mod, item.status), reopenStanding(kept.get(item.id) ?? [], creationStageOf(item)));
@@ -618,13 +623,14 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
   if (plan) {
     try {
       const flows = mod.flows ?? [];
-      const rows = await db.workItem.findMany({ where: { workTypeId: wt.id, archivedAt: null, parentId: null }, select: { externalKey: true, status: true, data: true, approvedAt: true } });
+      const rows = await db.workItem.findMany({ where: { workTypeId: wt.id, archivedAt: null, parentId: null }, select: { externalKey: true, status: true, data: true } });
       const here = rows
         .filter(r => parseJourneyKey(r.externalKey))
         .map(r => {
           const at = stepOf(flows, { status: r.status, data: (r.data ?? {}) as Record<string, unknown> });
-          // Past the review (the dashboard flow), or back from QA: the relay's state for it is Ready from content.
-          const state = !at ? null : r.approvedAt || at.flow.key !== 'relay' || at.step.key === 'ready' ? 'done' : at.step.key;
+          // Past the review (the dashboard flow), or sent back by QA here: the relay's state for it is Ready from content.
+          // A journey the relay itself put back in corrections counts as In corrections.
+          const state = !at ? null : at.flow.key !== 'relay' || at.step.key === 'ready' || ((r.data ?? {}) as Record<string, unknown>).qaFix === 'Yes' ? 'done' : at.step.key;
           return { key: r.externalKey.toUpperCase(), state };
         });
       const check = planCheck(plan, here);

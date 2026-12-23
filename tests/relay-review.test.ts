@@ -33,7 +33,11 @@ describe('up for review on the relay moves the journey here', () => {
     expect(reviewMoves('review_in_progress', fix, null)).toEqual(['changes_asked']);
     expect(reviewMoves('correction_verification', fix, null)).toEqual(['changes_asked']);
     expect(reviewMoves('changes_asked', fix, null)).toEqual([]);
-    expect(reviewMoves('closed', fix, null)).toEqual([]);
+    // Corrections asked on the relay after the review was closed: back to Changes asked from any stage after it.
+    for (const s of ['closed', 'design_standardization', 'last_look', 'design_check', 'video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']) expect(reviewMoves(s, fix, null), s).toEqual(['changes_asked']);
+    // A stage change made here after the relay's status stands.
+    expect(reviewMoves('last_look', fix, at('2026-11-21T09:00:00Z'))).toEqual([]);
+    expect(reviewMoves('last_look', fix, at('2026-11-19T09:00:00Z'))).toEqual(['changes_asked']);
     // A stage change made here after the relay's status stands.
     expect(reviewMoves('creating', fix, at('2026-11-21T09:00:00Z'))).toEqual([]);
   });
