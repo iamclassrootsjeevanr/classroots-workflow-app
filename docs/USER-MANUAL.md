@@ -57,6 +57,7 @@ RELAY (creation)                    DASHBOARD
                                     6. Developer: Design done
                                     7. Creator: Last look  (Last look done, or Send back to design)
                                     8. Reviewer or Steward: Design check  (Design approved, or Send back to design)
+                                       Send back to design ──► Design changes asked ──► developer: Corrections done ──► 7
                                     9. Video replacement (only if needed)
                                    10. UAT → prod migration → Published on prod
                                    11. User testing and QA  (Mark done, or Send to creator / Send to developer)
@@ -86,7 +87,7 @@ RELAY (creation)                    DASHBOARD
 6. You will get an Inbox message when the reviewer asks for changes. See **Feedback** (section 4). Fix each point, then choose **→ Corrections done**.
 7. When the review is closed and the developer finishes design, you get a message: **do the last look**.
    - It is right: choose **→ Last look done**.
-   - Something is wrong: open **Feedback**, raise a ticket that explains it, and press **Send back to design**. The developer fixes it and you look again.
+   - Something is wrong: open **Feedback**, raise a ticket that explains it, and press **Send back to design**. The journey goes to **Design changes asked**; the developer fixes it, presses **Corrections done**, and you look again.
    - The SME reviewer or the steward can do the last look instead of you. Then the journey also passes the Design check.
 
 **Useful**
@@ -140,7 +141,7 @@ Your chapters come from RELAY: the chapter's owner on RELAY is its steward here,
 - **A developer has no relay cards.** A person with own data sees the cards of the flows their roles act in. A developer gets a journey only when its review is closed, so the Overview shows the Dashboard flow only. If one of their journeys goes back to corrections (QA pressed Send to creator), the Relay flow cards show again with that journey. A person who sees everything, and a creator, reviewer or steward, see both flows.
 - **Two flows** (Journey → Overview): the cards are in two rows. **Relay flow** is creation and review: Not started, Spine and script, Build, Shipped, Up for review, In corrections (the relay's own steps). When the review closes, the journey is ready from content and goes to the dashboard flow at once, so Ready from content has no card (one shows only if a journey waits there). **Dashboard flow** is every stage after the review: Design standardization to Done. Click a card to open its journeys. On the Journeys list, **Flow** and **Step** filter the same way.
 - **The relay owns the plan.** A journey the relay removes from its plan (its subtopic was scoped again and the journey is not in the new cut) is removed here too, at any stage and with or without tickets. It is archived, not erased: its history stays. If the relay takes it into a cut again and carries on with it, it comes back as it was. If the relay starts it again from nothing, it comes back as a new journey: first stage, no dates, open tickets closed.
-- **Corrections after the design is done.** If the relay puts a journey back in corrections after its design is done (Last look to Done), the journey goes back to Design standardization and its developer gets a message. It is the developer's correction loop: the developer corrects it and presses Design done, then it gets its Last look and Design check as usual, and each can send it back to design. It does not go to the creator. While it is in this loop, the relay and the dashboard are in step. After Design approved, set the relay status to ready from content.
+- **Design changes asked (the developer's correction loop).** A correction after the design is the developer's. Press **Send back to design** with a ticket at the last look or the design check, or **Send to developer** at QA: the journey goes to **Design changes asked**. The developer corrects it and presses **Corrections done**; it then gets its last look and design check again. It does not go to the creator, and it does not go on the relay: this loop is after ready from content, so the relay keeps ready from content. Only a correction given to the creator (Changes asked) shows as In corrections on the relay. If someone sets corrections on the relay for a journey after its review, the sync moves the journey to Design changes asked, puts the relay's note in a ticket for the developer, and tells the relay; the relay then shows ready from content again.
 - **Not started on the relay again.** When the relay sets a journey back to Not started (its approvals were taken back), the journey here goes back to Allocated, and its Creation stage and Picked up date are cleared. This applies before the review is closed, and not when a person moved the stage here after the relay's change.
 - **A journey with no creator** is one the relay has in its plan and has not allocated yet. It gets its creator when the relay allocates it.
 - **Project numbers.** Every sync compares the journeys here with the relay's project page, one by one. Integrations → Journey relay shows the result: "125 on the relay · 125 here · in step", or what differs (not here, not on the relay, in a different step).
@@ -156,7 +157,7 @@ Your chapters come from RELAY: the chapter's owner on RELAY is its steward here,
 1. A journey is assigned to you automatically (the developer with the fewest waiting journeys). You get a message.
 2. Find it under **My dashboard** (journeys you hold as developer) or the Journeys list. Its status is **Design standardization**.
 3. Check and fix the design (the applet fixes on RELAY). Your fix seat can report progress: **Applets fixed** (for example "23 of 27") and **Fix review journey** in Details & links. When done, choose **→ Design done**. It goes to the creator for the last look, then the reviewer or steward's design check.
-4. If the creator sends it back, you get a message with a ticket. Read it, fix it, answer in the ticket chat, and choose **→ Design done** again.
+4. If it is sent back (by the creator, the reviewer, the steward or QA, or by corrections set on the relay), its status is **Design changes asked** and you get a message with a ticket. Read it, fix it, answer in the ticket chat, and choose **→ Corrections done**. It goes to the last look again.
 
 ### 3.5 Program manager
 

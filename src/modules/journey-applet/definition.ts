@@ -39,6 +39,10 @@ const statuses: StatusDef[] = [
   // The second loop: the developer's fix gets a last look (the creator, the SME reviewer or the steward), then the SME reviewer or steward
   // checks the design; each can send it back to the developer. A last look by the SME reviewer or a steward is the design check too.
   { key: 'design_check', label: 'Design check', color: '#009688', category: 'review', stuckHours: 4.5, passedByMover: true, skipWhen: QA_FIX, next: { label: 'Design approved', by: [...CHECKER], settles: true } },
+  // The developer's correction loop (24 Dec 2026): a send-back after the design (the last look, the design check, QA, or
+  // corrections set on the relay) is Design changes asked. The developer corrects it and presses Corrections done; it then gets
+  // its last look and design check again. It is after ready from content: the relay knows it as Design standardization.
+  { key: 'design_changes_asked', label: 'Design changes asked', color: '#d84315', category: 'active', stuckHours: 4.5, line: 'side', sideOf: 'design_standardization' },
   { key: 'video_replacement', label: 'Video replacement', color: '#00796b', category: 'active', skipWhen: [{ field: 'needsVideoReplacement', equals: 'No' }, QA_FIX], next: { label: 'Videos replaced', by: [...COORDINATOR] } },
   // Engineering migrates; the coordinator moves it on.
   { key: 'uat_to_prod', label: 'UAT → prod migration', color: '#0288d1', category: 'active', clears: ['qaFix'], next: { label: 'Migrated to prod', by: [...COORDINATOR] } },
@@ -54,7 +58,8 @@ export function journeyPart(mod: Pick<WorkTypeDefinition, 'statuses'>, status: s
   if (status === 'changes_asked') return 'changes';
   if (status === 'correction_verification') return 'review';
   const main = mod.statuses.filter(s => (s.line ?? 'main') === 'main').map(s => s.key);
-  const i = main.indexOf(status);
+  // A side stage that belongs with a main stage (Design changes asked) is where that stage is.
+  const i = main.indexOf(mod.statuses.find(s => s.key === status)?.sideOf ?? status);
   const at = (k: string) => main.indexOf(k);
   if (i <= 0) return 'not_started';
   if (i < at('ready_for_review')) return 'creating';
@@ -173,12 +178,13 @@ export const journeyApplet: WorkTypeDefinition = {
     { from: 'changes_asked', to: 'correction_verification', by: [...CREATOR], label: 'Corrections done' },
     { from: 'correction_verification', to: 'changes_asked', by: [...REVIEWER], label: 'Ask for changes again', requires: 'feedback' },
     { from: 'correction_verification', to: '@next:review_in_progress', by: [...REVIEWER], label: 'Close review', stamp: ['reviewDate'], settles: true },
-    { from: 'last_look', to: 'design_standardization', by: [...LOOKER], label: 'Send back to design', requires: 'feedback' },
-    { from: 'design_check', to: 'design_standardization', by: [...CHECKER], label: 'Send back to design', requires: 'feedback' },
+    { from: 'last_look', to: 'design_changes_asked', by: [...LOOKER], label: 'Send back to design', requires: 'feedback' },
+    { from: 'design_check', to: 'design_changes_asked', by: [...CHECKER], label: 'Send back to design', requires: 'feedback' },
+    { from: 'design_changes_asked', to: '@next:design_standardization', by: [...DEVELOPER], label: 'Corrections done' },
     // QA sends a fault to the person who fixes it. A creator's fix is verified by the SME reviewer and then goes to prod again (QA_FIX);
-    // a developer's fix walks the design steps and then goes to prod again.
+    // a developer's fix (Design changes asked) gets its last look and design check and then goes to prod again.
     { from: 'user_testing_qa', to: 'changes_asked', by: [...QA], label: 'Send to creator', requires: 'feedback', set: { qaFix: 'Yes' } },
-    { from: 'user_testing_qa', to: 'design_standardization', by: [...QA], label: 'Send to developer', requires: 'feedback' },
+    { from: 'user_testing_qa', to: 'design_changes_asked', by: [...QA], label: 'Send to developer', requires: 'feedback' },
   ],
 
   fieldMoves: [{ field: 'creationStage', from: 'allocated', to: 'creating' }],

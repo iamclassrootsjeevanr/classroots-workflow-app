@@ -1,4 +1,3 @@
-import { developerCorrects, DEVELOPER_FIX_STAGE, type RelayPublish } from '@/lib/relay-review';
 import type { Prisma } from '@prisma/client';
 import { mismatchSettled, toolUnavailable } from '@/lib/relay-contract';
 import { dashEventFor, eventIdFor, parsePushReply, PUSHED_TYPES, type PushContext } from '@/lib/relay-push';
@@ -41,6 +40,7 @@ async function context(): Promise<PushContext> {
       }
     },
     emailByName,
+    relayStatus: s => mod.statuses.find(x => x.key === s)?.sideOf ?? null,
   };
 }
 
@@ -117,17 +117,6 @@ export async function pushRelay(client: RelayClient, opts: { dryRun?: boolean } 
   const { queued, skipped } = await collectRelayEvents();
   const flushed = await flushRelayOutbox(client);
   return { queued, skipped, ...flushed, pending: await db.relayOutbox.count({ where: { status: 'PENDING' } }) };
-}
-
-/**
- * True when the relay's corrections are in the developer's correction loop here (developerCorrects). Reads the last Design done
- * only when the journey is in the last look or the design check.
- */
-export async function developerHasCorrections(item: { id: string; status: string; approvedAt: Date | null }, publish: RelayPublish | null): Promise<boolean> {
-  if (!developerCorrects(item.status, publish, item.approvedAt, new Date(8.64e15))) return false;
-  if (item.status === DEVELOPER_FIX_STAGE) return true;
-  const done = await db.workItemEvent.findFirst({ where: { itemId: item.id, type: 'STATUS_CHANGED', fromValue: DEVELOPER_FIX_STAGE }, orderBy: { at: 'desc' }, select: { at: true } });
-  return developerCorrects(item.status, publish, item.approvedAt, done?.at ?? null);
 }
 
 /**

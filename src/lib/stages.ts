@@ -31,6 +31,14 @@ const isCategory = (s: unknown): s is StatusCategory => CATEGORIES.includes(s as
 
 /** Position of a built-in stage in code order (gaps of 10 leave room for stages added in between). */
 export const basePosition = (index: number) => (index + 1) * 10;
+/**
+ * The code order of the stages, in tens. A side stage that belongs with a main stage (`sideOf`, added in code later) takes the
+ * half step after the stage before it, so it does not move the stages after it: the positions an admin saved stay where they were.
+ */
+export function basePositions(statuses: StatusDef[]): number[] {
+  let n = 0;
+  return statuses.map(s => (s.sideOf ? basePosition(n - 1) + 5 : basePosition(n++)));
+}
 
 /** Locked stages can be renamed but not paused, skipped or removed: first and last of the main line, side stages, and `locked`. */
 export function isLockedStage(base: WorkTypeDefinition, key: string): boolean {
@@ -56,7 +64,8 @@ export function developerStage(statuses: StatusDef[], hand: { after: string } | 
   const stage = hand ? nextActiveAfter(statuses, hand.after) : undefined;
   const def = statuses.find(s => s.key === stage);
   const paused = def?.state === 'paused';
-  return { stage, color: def?.color, paused, open: Boolean(stage) && status === stage && !paused };
+  const at = statuses.find(s => s.key === status)?.sideOf ?? status;
+  return { stage, color: def?.color, paused, open: Boolean(stage) && at === stage && !paused };
 }
 
 /** Where a move into `to` lands for this item: stages whose `skipWhen` matches its data are passed on to the next stage. */
@@ -83,6 +92,7 @@ function resolveTarget(statuses: StatusDef[], to: string): string | undefined {
 /** The work type as the app uses it: code defaults + the admin's stage rows, with generated "next stage" moves. */
 export function applyStageConfig(base: WorkTypeDefinition, rows: StageRow[]): WorkTypeDefinition {
   const byKey = new Map(rows.map(r => [r.key, r]));
+  const basePos = basePositions(base.statuses);
   const positioned: { def: StatusDef; pos: number }[] = base.statuses.map((s, i) => {
     const r = byKey.get(s.key);
     const locked = isLockedStage(base, s.key);
@@ -91,7 +101,7 @@ export function applyStageConfig(base: WorkTypeDefinition, rows: StageRow[]): Wo
     const next = s.next ? { ...s.next, label: r?.nextLabel ?? s.next.label, by: r?.movedBy ?? s.next.by } : undefined;
     return {
       def: { ...s, label: r?.label ?? s.label, color: r?.color ?? s.color, category, state, locked, next, stuckHours: r?.stuckHours ?? s.stuckHours },
-      pos: r?.position ?? basePosition(i),
+      pos: r?.position ?? basePos[i],
     };
   });
   for (const r of rows) {
@@ -183,7 +193,8 @@ export function positionAfter(mod: WorkTypeDefinition, positions: Map<string, nu
 /** Effective position of every stage (row position or code order), for the admin screen and inserts. */
 export function stagePositions(base: WorkTypeDefinition, rows: StageRow[]): Map<string, number> {
   const out = new Map<string, number>();
-  base.statuses.forEach((s, i) => out.set(s.key, basePosition(i)));
+  const basePos = basePositions(base.statuses);
+  base.statuses.forEach((s, i) => out.set(s.key, basePos[i]));
   for (const r of rows) if (r.position != null) out.set(r.key, r.position);
   return out;
 }

@@ -3,7 +3,7 @@ import { ticketStateMeta, TICKET_FIELD } from '@/lib/feedback';
 import { describe, expect, it } from 'vitest';
 import { CONTRACT, contractData, DASHBOARD_ROLES, DASHBOARD_STATUSES, feedTouched, isTouched, mismatchSettled, parseFeed, publishFor, RelayContractError, toolUnavailable, type FeedEvent } from '@/lib/relay-contract';
 import { dashEventFor, eventIdFor, parsePushReply, PUSHED_TYPES, type EventRow, type PushContext } from '@/lib/relay-push';
-import { relayMismatch } from '@/lib/relay-review';
+import { relayMismatch, TO_DEVELOPER_NOTE } from '@/lib/relay-review';
 import { applyStageConfig } from '@/lib/stages';
 import { journeyApplet, journeyPart } from '@/modules/journey-applet/definition';
 
@@ -14,7 +14,9 @@ describe('the contract is the one the relay holds', () => {
     expect(JSON.parse(JSON.stringify(contractData()))).toEqual(JSON.parse(readFileSync(new URL('./fixtures/relay-contract.v1.json', import.meta.url), 'utf8')));
   });
   it('names every journey status, in order', () => {
-    expect([...DASHBOARD_STATUSES]).toEqual(journeyApplet.statuses.map(s => s.key));
+    // A side stage that belongs with a main stage (Design changes asked) is not in the contract: the relay is told that stage.
+    expect([...DASHBOARD_STATUSES]).toEqual(journeyApplet.statuses.filter(s => !s.sideOf).map(s => s.key));
+    for (const s of journeyApplet.statuses.filter(x => x.sideOf)) expect(DASHBOARD_STATUSES as readonly string[], s.key).toContain(s.sideOf);
   });
   it('gives each status the relay publish status it lines up with, and the two never read as out of step', () => {
     expect([publishFor('creating'), publishFor('ready_for_review'), publishFor('changes_asked'), publishFor('correction_verification'), publishFor('closed'), publishFor('done'), publishFor('made_up')]).toEqual([null, 'up_for_review', 'corrections_wip', 'up_for_review', 'ready_from_content', 'ready_from_content', null]);
@@ -111,6 +113,23 @@ describe('a change here as the event the relay keeps', () => {
     expect(closed).toMatchObject({ entity: 'feedback', action: 'update', from: 'open', to: 'closed', data: { ticket: 'TICK-00012', title: 'Max twice', state: 'closed', round: 1, raised_at: '2026-11-23T05:30:00.000Z', role: 'reviewer', with: 'Close review' } });
     const reopened = sent({ type: 'FEEDBACK', field: TICKET_FIELD, fromValue: 'closed', toValue: 'open', note: 'TICK-00012 · Max twice', meta: ticketStateMeta({ ticketNo: 12, title: null, body: 'Max says it twice.\nmore', round: 1, createdAt: new Date('2026-11-23T05:30:00.000Z') }, 'open', 'reviewer') });
     expect([reopened.action, reopened.from, reopened.to, reopened.data.state, reopened.data.title, 'with' in reopened.data]).toEqual(['update', 'closed', 'open', 'open', 'Max says it twice.', false]);
+  });
+  it('a side stage the contract does not hold goes as the stage it belongs with (Design changes asked → Design standardization)', () => {
+    const side: PushContext = { ...ctx, statusLabel: s => ({ design_changes_asked: 'Design changes asked', last_look: 'Last look after design' })[s] ?? null, relayStatus: s => journeyApplet.statuses.find(x => x.key === s)?.sideOf ?? null };
+    const to = dashEventFor(row({ fromValue: 'last_look', toValue: 'design_changes_asked', note: 'Fold model.' }), side);
+    expect(to).toMatchObject({ entity: 'status', action: 'update', from: 'last_look', to: 'design_standardization', data: { source: 'APP', label: 'Design changes asked', status_here: 'design_changes_asked', from_here: 'last_look' } });
+    const from = dashEventFor(row({ fromValue: 'design_changes_asked', toValue: 'last_look', note: null }), side);
+    expect(from).toMatchObject({ entity: 'status', from: 'design_standardization', to: 'last_look', data: { label: 'Last look after design', status_here: 'last_look', from_here: 'design_changes_asked' } });
+    // The relay refuses a status it does not know: what is sent is always one it holds, and it maps to ready from content.
+    for (const e of [to, from]) if (!('skip' in e)) expect(DASHBOARD_STATUSES as readonly string[]).toContain(e.to);
+    expect(publishFor('design_standardization')).toBe('ready_from_content');
+    // The sync's move of relay corrections to the developer is the dashboard's own decision (source SYSTEM), not the relay's echo: the relay copies it.
+    expect(dashEventFor(row({ fromValue: 'last_look', toValue: 'design_changes_asked', source: 'SYSTEM', actorEmail: null, note: TO_DEVELOPER_NOTE }), side)).toMatchObject({ by: 'system', to: 'design_standardization', data: { source: 'SYSTEM', note: TO_DEVELOPER_NOTE } });
+    expect(TO_DEVELOPER_NOTE).not.toMatch(/[\u2013\u2014]/);
+    // Without the mapping (an admin's own stage) it still goes as a field.
+    expect(dashEventFor(row({ toValue: 'copy_edit' }), ctx)).toMatchObject({ entity: 'field', to: 'copy_edit', data: { field: 'status' } });
+    // A plain move has no status_here.
+    expect('status_here' in sent({}).data).toBe(false);
   });
   it('what is not sent says why', () => {
     expect(dashEventFor(row({ externalKey: 'APK-1.2.3' }), ctx)).toEqual({ skip: 'not a journey key' });

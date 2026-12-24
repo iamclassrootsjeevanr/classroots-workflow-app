@@ -37,6 +37,8 @@ export type EventRow = {
 export type PushContext = {
   /** Field labels the person slots are logged under (Journey: SME reviewer, Developer). */
   labels: { owner: string; developer: string };
+  /** The contract status a stage is sent as, for a side stage the contract does not hold (its `sideOf`); null when there is none. */
+  relayStatus?: (status: string) => string | null;
   statusLabel: (status: string) => string | null;
   /** A person's email by the name events record, where the name is unique. */
   emailByName: Map<string, string>;
@@ -74,9 +76,17 @@ export function dashEventFor(row: EventRow, ctx: PushContext): DashEvent | { ski
     case 'IMPORTED':
       return { ...base, entity: 'item', action: 'create', to: cut(row.toValue), data: { ...data, ...(row.toValue ? { status: row.toValue, label: ctx.statusLabel(row.toValue) } : {}) } };
     case 'STATUS_CHANGED':
+    {
+      // A side stage the contract does not hold (Design changes asked) goes as the stage it belongs with, which the relay knows
+      // (Design standardization: ready from content there). The label and `status_here` keep what it is here.
+      const known = (s: string | null) => (isStatus(s) ? s : s ? (ctx.relayStatus?.(s) ?? null) : null);
+      const to = known(row.toValue);
       // A stage an admin added here is not in the contract: it goes as a field, so it is kept and not refused.
-      if (!isStatus(row.toValue)) return { ...base, entity: 'field', action: 'update', from: cut(row.fromValue), to: cut(row.toValue), data: { ...data, field: 'status', label: row.toValue ? ctx.statusLabel(row.toValue) : null } };
-      return { ...base, entity: 'status', action: 'update', from: cut(row.fromValue), to: row.toValue, data: { ...data, label: ctx.statusLabel(row.toValue) } };
+      if (!to || !isStatus(to)) return { ...base, entity: 'field', action: 'update', from: cut(row.fromValue), to: cut(row.toValue), data: { ...data, field: 'status', label: row.toValue ? ctx.statusLabel(row.toValue) : null } };
+      const from = known(row.fromValue);
+      const here = to !== row.toValue || (from && from !== row.fromValue) ? { status_here: row.toValue, ...(row.fromValue ? { from_here: row.fromValue } : {}) } : {};
+      return { ...base, entity: 'status', action: 'update', from: cut(from && isStatus(from) ? from : row.fromValue), to, data: { ...data, label: ctx.statusLabel(row.toValue!), ...here } };
+    }
     case 'ASSIGNED':
     case 'UNASSIGNED':
       return people('creator');

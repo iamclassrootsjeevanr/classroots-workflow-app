@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { boardView, buildAccess, canSeeItem, capabilitiesIn, type RoleLite } from '@/lib/access-core';
 import { canChangePassword } from '@/lib/invite';
 import { workTypeTabs } from '@/lib/work-type-tabs';
-import { applyStageConfig, landingStage, stageAfterOwnCheck } from '@/lib/stages';
+import { applyStageConfig, developerStage, landingStage, stageAfterOwnCheck } from '@/lib/stages';
 import { canChat, writerRole, writerRoleLabel } from '@/lib/feedback';
-import { actorMatches, allowedTransitions, canDeleteItem, canEditField, canGiveFeedback, hasCap, type ActorContext } from '@/lib/workflow';
-import { journeyApplet as base } from '@/modules/journey-applet/definition';
+import { actorMatches, allowedTransitions, canDeleteItem, canEditField, canGiveFeedback, hasCap, jumpsHandoff, type ActorContext } from '@/lib/workflow';
+import { journeyApplet as base, journeyPart } from '@/modules/journey-applet/definition';
 import { rightsDrift, rolesForModule, templateColumns } from '@/modules/roles';
 
 /** The Journey role matrix from the SME's brief (A4) and follow-up (5 Nov 2026), checked against the module and its roles. */
@@ -46,7 +46,7 @@ describe('SME creator', () => {
     expect(moves(mine, 'allocated')).toEqual(['creating']);
     expect(moves(mine, 'creating')).toEqual(['ready_for_review']);
     expect(moves(mine, 'changes_asked')).toEqual(['correction_verification']);
-    expect(moves(mine, 'last_look').sort()).toEqual(['design_check', 'design_standardization']);
+    expect(moves(mine, 'last_look').sort()).toEqual(['design_changes_asked', 'design_check']);
     expect(moves(mine, 'design_check')).toEqual([]);
     for (const s of ['ready_for_review', 'review_in_progress', 'correction_verification', 'closed', 'video_replacement', 'user_testing_qa']) expect(moves(mine, s), s).toEqual([]);
   });
@@ -80,8 +80,8 @@ describe('SME reviewer', () => {
     expect(canGiveFeedback(mod, ctxFor(['sme-creator'], { assignee: true }))).toBe(false);
   });
   it('does the last look of the journeys they review, or sends it back to design (24 Nov 2026)', () => {
-    expect(moves(mine, 'last_look').sort()).toEqual(['design_check', 'design_standardization']);
-    expect(allowedTransitions(mod, 'last_look', mine).find(t => t.to === 'design_standardization')?.requires).toBe('feedback');
+    expect(moves(mine, 'last_look').sort()).toEqual(['design_changes_asked', 'design_check']);
+    expect(allowedTransitions(mod, 'last_look', mine).find(t => t.to === 'design_changes_asked')?.requires).toBe('feedback');
     expect(moves(others, 'last_look')).toEqual([]);
   });
   it('edits the review date and links of their journeys, not the creation stage or the creation dates', () => {
@@ -114,13 +114,13 @@ describe('Coordinator', () => {
   it('moves the after-steps, the last look too, and sends a journey back from QA with feedback', () => {
     expect(moves(inChapter, 'closed')).toEqual(['design_standardization']);
     expect(moves(inChapter, 'design_standardization')).toEqual(['last_look']); // a coordinator may also press Design done (the developer does by default)
-    expect(moves(inChapter, 'last_look').sort()).toEqual(['design_check', 'design_standardization']); // 24 Nov 2026: a steward can do the last look
+    expect(moves(inChapter, 'last_look').sort()).toEqual(['design_changes_asked', 'design_check']); // 24 Nov 2026: a steward can do the last look
     expect(moves(otherChapter, 'last_look')).toEqual([]); // not outside their chapters and teams
-    expect(moves(inChapter, 'design_check').sort()).toEqual(['design_standardization', 'video_replacement']); // the steward checks the design with the reviewer
+    expect(moves(inChapter, 'design_check').sort()).toEqual(['design_changes_asked', 'video_replacement']); // the steward checks the design with the reviewer
     expect(moves(inChapter, 'video_replacement')).toEqual(['uat_to_prod']);
     expect(moves(inChapter, 'uat_to_prod')).toEqual(['published_prod']);
     expect(moves(inChapter, 'published_prod')).toEqual(['user_testing_qa']);
-    expect(moves(inChapter, 'user_testing_qa').sort()).toEqual(['changes_asked', 'design_standardization', 'done']); // 26 Nov 2026: QA sends to the creator or the developer
+    expect(moves(inChapter, 'user_testing_qa').sort()).toEqual(['changes_asked', 'design_changes_asked', 'done']); // 26 Nov 2026: QA sends to the creator or the developer
     expect(moves(inChapter, 'ready_for_review')).toEqual([]);
   });
   it('outside their chapter: looks only', () => {
@@ -196,12 +196,28 @@ describe('design loop', () => {
   const creator = ctxFor(['sme-creator'], { assignee: true });
   const developer = { ...ctxFor(['developer']), isDeveloper: true };
   it('the creator sends a journey back from the last look with feedback; the developer cannot', () => {
-    const back = allowedTransitions(mod, 'last_look', creator).find(t => t.to === 'design_standardization');
+    const back = allowedTransitions(mod, 'last_look', creator).find(t => t.to === 'design_changes_asked');
     expect(back?.requires).toBe('feedback');
     expect(moves(developer, 'last_look')).toEqual([]);
   });
   it('the developer presses Design done to send it to the creator again', () => {
     expect(moves(developer, 'design_standardization')).toEqual(['last_look']);
+  });
+  it('a send-back is Design changes asked: the developer presses Corrections done, and it gets its last look again (24 Dec 2026)', () => {
+    expect(allowedTransitions(mod, 'design_changes_asked', developer).map(t => [t.label, t.to])).toEqual([['Corrections done', 'last_look']]);
+    expect(moves(creator, 'design_changes_asked')).toEqual([]);
+    // A steward may press it too, as with Design done.
+    expect(moves(ctxFor(['coordinator']), 'design_changes_asked')).toEqual(['last_look']);
+    // It is after the hand-off gate, in the dashboard flow, and the developer can be changed there.
+    expect(journeyPart(mod, 'design_changes_asked')).toBe('after');
+    expect(developerStage(mod.statuses, mod.developerHandoff, 'design_changes_asked')).toMatchObject({ stage: 'design_standardization', open: true });
+    expect(jumpsHandoff(mod, 'design_changes_asked', 'last_look')).toBe(false);
+    expect(jumpsHandoff(mod, 'creating', 'design_changes_asked')).toBe(true);
+    expect(jumpsHandoff(mod, 'changes_asked', 'design_changes_asked')).toBe(true);
+    // No move from it goes to the creator, and a move to it does not undo the review's close.
+    expect(mod.transitions.filter(t => t.from === 'design_changes_asked').map(t => t.to)).toEqual(['last_look']);
+    expect(base.transitions.filter(t => t.from === 'design_changes_asked').map(t => t.to)).toEqual(['@next:design_standardization']);
+    expect(mod.statuses.find(s => s.key === 'design_changes_asked')).toMatchObject({ category: 'active', line: 'side', sideOf: 'design_standardization' });
   });
 });
 
@@ -256,10 +272,10 @@ describe('QA (26 Nov 2026)', () => {
 
   it('acts at User testing and QA only: marks done, or sends back with a ticket to the creator or the developer', () => {
     expect(hasCap(qa, 'qa')).toBe(true);
-    expect(moves(qa, 'user_testing_qa').sort()).toEqual(['changes_asked', 'design_standardization', 'done']);
+    expect(moves(qa, 'user_testing_qa').sort()).toEqual(['changes_asked', 'design_changes_asked', 'done']);
     expect(at('user_testing_qa').filter(t => t.requires === 'feedback').map(t => [t.label, t.to])).toEqual([
       ['Send to creator', 'changes_asked'],
-      ['Send to developer', 'design_standardization'],
+      ['Send to developer', 'design_changes_asked'],
     ]);
     for (const s of mod.statuses.map(x => x.key).filter(k => k !== 'user_testing_qa')) expect(moves(qa, s), s).toEqual([]);
     expect(editable(qa)).toEqual([]);
@@ -279,9 +295,9 @@ describe('QA (26 Nov 2026)', () => {
     expect(mod.statuses.find(s => s.key === 'uat_to_prod')!.clears).toEqual(['qaFix']);
   });
   it('a developer fix after QA walks the design steps, then prod', () => {
-    const toDeveloper = at('user_testing_qa').find(t => t.to === 'design_standardization')!;
+    const toDeveloper = at('user_testing_qa').find(t => t.to === 'design_changes_asked')!;
     expect(toDeveloper.set).toBeUndefined();
-    expect(landingStage(mod.statuses, 'design_standardization', {})).toBe('design_standardization');
+    expect(landingStage(mod.statuses, 'design_changes_asked', {})).toBe('design_changes_asked');
     expect(landingStage(mod.statuses, 'video_replacement', { needsVideoReplacement: 'No' })).toBe('uat_to_prod');
   });
   it('the moves that settle a stage are marked: open tickets are closed with them', () => {
