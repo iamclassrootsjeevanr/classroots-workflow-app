@@ -59,7 +59,7 @@ describe('applyStageConfig with code defaults', () => {
 describe('admin stage changes', () => {
   it('skipping a stage makes moves jump over it', () => {
     const mod = applyStageConfig(base, [row('video_replacement', { state: 'skipped' })]);
-    expect(moves(mod, 'design_check')).toEqual(['Send back to design→design_standardization', 'Design approved→uat_to_prod']);
+    expect(moves(mod, 'design_check')).toEqual(['Send back to design→design_changes_asked', 'Design approved→uat_to_prod']);
     expect(nextActiveAfter(mod.statuses, 'design_check')).toBe('uat_to_prod');
     // Items already sitting in the skipped stage can still move on.
     expect(moves(mod, 'video_replacement')).toEqual(['Videos replaced→uat_to_prod']);
@@ -130,5 +130,14 @@ describe('stuck rules', () => {
     expect(stuckRules(mod, [r])(r)).toEqual({ hours: 4.5 });
     const p = iv('design_standardization', 0, null);
     expect(stuckRules(mod, [p])(p)).toBeUndefined();
+  });
+});
+
+describe('a side stage added in code keeps the saved positions (24 Dec 2026)', () => {
+  it('Design changes asked takes the half step after Design check; the stages after it do not move', () => {
+    const pos = stagePositions(base, []);
+    expect([pos.get('design_check'), pos.get('design_changes_asked'), pos.get('video_replacement'), pos.get('uat_to_prod'), pos.get('done')]).toEqual([100, 105, 110, 120, 150]);
+    expect(positionAfter(base, pos, 'design_check')).toBe(102);
+    expect(positionAfter(base, pos, 'video_replacement')).toBe(115);
   });
 });

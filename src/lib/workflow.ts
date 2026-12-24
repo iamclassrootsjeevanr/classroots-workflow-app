@@ -43,8 +43,9 @@ export function jumpsHandoff(mod: Pick<WorkTypeDefinition, 'statuses' | 'develop
   const main = mod.statuses.filter(s => (s.line ?? 'main') === 'main').map(s => s.key);
   const at = main.indexOf(gate);
   if (at < 0) return false;
-  // A side stage (the correction loop) is before the gate.
-  return main.indexOf(to) > at && main.indexOf(from) < at;
+  // A side stage (the review's correction loop) is before the gate, unless it belongs with a stage after it (`sideOf`).
+  const place = (key: string) => main.indexOf(mod.statuses.find(s => s.key === key)?.sideOf ?? key);
+  return place(to) > at && place(from) < at;
 }
 
 /**

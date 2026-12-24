@@ -21,7 +21,7 @@ describe("Journey's two flows", () => {
 
   it('the dashboard flow runs from design standardization to done, one step per stage', () => {
     expect(dashboard.key).toBe('dashboard');
-    expect(dashboard.steps.map(s => s.key)).toEqual(['design_standardization', 'last_look', 'design_check', 'video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']);
+    expect(dashboard.steps.map(s => s.key)).toEqual(['design_standardization', 'last_look', 'design_check', 'design_changes_asked', 'video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']);
     expect(dashboard.steps.map(s => s.label)).toEqual(dashboard.steps.map(s => mod.statuses.find(x => x.key === s.key)!.label));
   });
 
@@ -106,7 +106,7 @@ describe("Journey's two flows", () => {
     ] as never);
     const [r, d] = changed.flows!;
     expect(r.steps.find(s => s.key === 'build')?.statuses).toEqual(['creating', 'qa_check']);
-    expect(d.steps.map(s => s.key)).toEqual(['design_standardization', 'last_look', 'design_check', 'copy_edit', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']);
+    expect(d.steps.map(s => s.key)).toEqual(['design_standardization', 'last_look', 'design_check', 'design_changes_asked', 'copy_edit', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']);
   });
 });
 

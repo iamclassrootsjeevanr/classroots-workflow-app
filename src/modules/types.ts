@@ -80,6 +80,12 @@ export type StatusDef = {
   sheetValue?: string | null;
   /** main = the stage line items walk along; side = only reached by the module's own moves (e.g. a correction loop). */
   line?: 'main' | 'side';
+  /**
+   * A side stage that belongs with this main stage (Journey: the developer's Design changes asked, with Design standardization).
+   * It has that stage's place in the line (after the hand-off gate, in the same flow), the developer can be changed there, and
+   * the relay, which does not know the side stage, is told that stage.
+   */
+  sideOf?: string;
   /** Forward button to the next active stage. Stages with one can be paused, skipped and have stages added after them. */
   next?: NextMove;
   /** Initial state in code; after applyStageConfig, the effective state. */

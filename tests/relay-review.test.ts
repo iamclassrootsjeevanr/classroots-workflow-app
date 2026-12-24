@@ -33,13 +33,15 @@ describe('up for review on the relay moves the journey here', () => {
     expect(reviewMoves('review_in_progress', fix, null)).toEqual(['changes_asked']);
     expect(reviewMoves('correction_verification', fix, null)).toEqual(['changes_asked']);
     expect(reviewMoves('changes_asked', fix, null)).toEqual([]);
-    // Corrections asked on the relay after the design is done: back to the developer (Design standardization).
-    for (const s of ['last_look', 'design_check', 'video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']) expect(reviewMoves(s, fix, null), s).toEqual(['design_standardization']);
-    // Already with the developer: no move.
-    for (const s of ['closed', 'design_standardization']) expect(reviewMoves(s, fix, null), s).toEqual([]);
+    // Corrections set on the relay after the review is closed: the developer's Design changes asked, from each dashboard stage.
+    for (const s of ['design_standardization', 'last_look', 'design_check', 'video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']) expect(reviewMoves(s, fix, null), s).toEqual(['design_changes_asked']);
+    // Already there, or at the gate: no move.
+    for (const s of ['closed', 'design_changes_asked']) expect(reviewMoves(s, fix, null), s).toEqual([]);
+    // The relay's other words do not move a journey in Design changes asked.
+    for (const p of ['up_for_review', 'ready_from_content']) expect(reviewMoves('design_changes_asked', { status: p, at: fix.at }, null), p).toEqual([]);
     // A stage change made here after the relay's status stands (the developer's Design done is not undone).
     expect(reviewMoves('last_look', fix, at('2026-11-21T09:00:00Z'))).toEqual([]);
-    expect(reviewMoves('last_look', fix, at('2026-11-19T09:00:00Z'))).toEqual(['design_standardization']);
+    expect(reviewMoves('last_look', fix, at('2026-11-19T09:00:00Z'))).toEqual(['design_changes_asked']);
     // A stage change made here after the relay's status stands.
     expect(reviewMoves('creating', fix, at('2026-11-21T09:00:00Z'))).toEqual([]);
   });
@@ -240,15 +242,15 @@ describe('review dates from the relay, for a journey past its review with none (
 describe('corrections asked on the relay after the design: the developer has them', () => {
   const LOOP_LINE = "In corrections on the relay; here the developer has it, after ready from content. A developer's correction does not go on the relay. Set the relay status: ready from content.";
   it('the developer\'s loop is after ready from content: corrections on the relay are out of step there', () => {
-    for (const s of ['design_standardization', 'last_look', 'design_check']) expect(relayMismatch(s, journeyPart(journeyApplet, s), 'corrections_wip'), s).toBe(LOOP_LINE);
+    for (const s of ['design_standardization', 'design_changes_asked', 'last_look', 'design_check']) expect(relayMismatch(s, journeyPart(journeyApplet, s), 'corrections_wip'), s).toBe(LOOP_LINE);
     for (const s of ['video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']) expect(relayMismatch(s, journeyPart(journeyApplet, s), 'corrections_wip'), s).toBe('Review closed here, still in corrections on the relay. Set the relay status: ready from content.');
     // The relay's word for the loop is ready from content: in step.
-    for (const s of ['design_standardization', 'last_look', 'design_check']) expect(relayMismatch(s, journeyPart(journeyApplet, s), 'ready_from_content'), s).toBeNull();
+    for (const s of ['design_standardization', 'design_changes_asked', 'last_look', 'design_check']) expect(relayMismatch(s, journeyPart(journeyApplet, s), 'ready_from_content'), s).toBeNull();
     // A correction given to the creator is corrections on the relay: in step.
     expect(relayMismatch('changes_asked', 'changes', 'corrections_wip')).toBeNull();
   });
   it('is the developer\'s loop, not the creator\'s: no move from the loop goes to the creator', () => {
-    for (const s of ['design_standardization', 'last_look', 'design_check']) expect(journeyApplet.transitions.filter(x => x.from === s && x.to === 'changes_asked'), s).toEqual([]);
-    for (const s of ['last_look', 'design_check']) expect(journeyApplet.transitions.some(x => x.from === s && x.to === 'design_standardization'), s).toBe(true);
+    for (const s of ['design_standardization', 'design_changes_asked', 'last_look', 'design_check']) expect(journeyApplet.transitions.filter(x => x.from === s && x.to === 'changes_asked'), s).toEqual([]);
+    for (const s of ['last_look', 'design_check']) expect(journeyApplet.transitions.some(x => x.from === s && x.to === 'design_changes_asked'), s).toBe(true);
   });
 });

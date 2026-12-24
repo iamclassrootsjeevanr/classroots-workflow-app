@@ -149,13 +149,13 @@ describe('who presses which button', () => {
     expect(canTransition(mod, 'design_check', 'video_replacement', coordinator)).toBe(true);
     expect(canTransition(mod, 'design_check', 'video_replacement', creator)).toBe(false);
     expect(canTransition(mod, 'design_check', 'video_replacement', reviewer)).toBe(true);
-    expect(allowedTransitions(mod, 'design_check', reviewer).find(t => t.to === 'design_standardization')?.requires).toBe('feedback');
-    expect(canTransition(mod, 'design_check', 'design_standardization', creator)).toBe(false);
+    expect(allowedTransitions(mod, 'design_check', reviewer).find(t => t.to === 'design_changes_asked')?.requires).toBe('feedback');
+    expect(canTransition(mod, 'design_check', 'design_changes_asked', creator)).toBe(false);
     expect(canTransition(mod, 'user_testing_qa', 'done', coordinator)).toBe(true);
   });
 
   it('the last look can send a journey back to design; QA sends it back to Changes asked with feedback', () => {
-    expect(canTransition(mod, 'last_look', 'design_standardization', creator)).toBe(true);
+    expect(canTransition(mod, 'last_look', 'design_changes_asked', creator)).toBe(true);
     expect(mod.statuses.find(s => s.key === 'last_look')?.stuckHours).toBe(4.5);
     expect(allowedTransitions(mod, 'user_testing_qa', coordinator).find(t => t.to === 'changes_asked')?.requires).toBe('feedback');
     expect(canTransition(mod, 'user_testing_qa', 'changes_asked', creator)).toBe(false);
@@ -202,7 +202,7 @@ describe('tracker columns from the stage', () => {
   });
   it('places every stage in one part of the journey', () => {
     expect(mod.statuses.map(s => journeyPart(mod, s.key))).toEqual([
-      'not_started', 'creating', 'review', 'review', 'changes', 'review', 'closed', 'after', 'after', 'after', 'after', 'after', 'after', 'after', 'done',
+      'not_started', 'creating', 'review', 'review', 'changes', 'review', 'closed', 'after', 'after', 'after', 'after', 'after', 'after', 'after', 'after', 'done',
     ]);
   });
 });

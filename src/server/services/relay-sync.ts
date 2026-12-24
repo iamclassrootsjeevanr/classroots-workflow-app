@@ -11,7 +11,7 @@ import { isRelayCut, recutFollow, RELAY_NEW_NOTE, RELAY_TODO_NOTE, relayStanding
 import { RELAY_CUT_NOTE, relayAllocationChapters, relayCameBack, relayCutJourneys, relayRemovedJourneys } from '@/lib/relay-cut';
 import { stepOf } from '@/lib/flows';
 import { parseProjectSnapshot, planCheck, planCheckLine, planIsWhole, type PlanCheck, type RelayPlan } from '@/lib/relay-plan';
-import { relayMismatch, reopenFollow, reopenLine, reopenStanding, reviewDatesFromRelay, reviewMoves, SUBMIT_MOVES, type RelayRow, DEVELOPER_FIX_STAGE } from '@/lib/relay-review';
+import { relayMismatch, reopenFollow, reopenLine, reopenStanding, reviewDatesFromRelay, reviewMoves, SUBMIT_MOVES, type RelayRow, DEVELOPER_FIX_STAGE, RELAY_TICKET_TITLE, TO_DEVELOPER_NOTE } from '@/lib/relay-review';
 import { dayKey, halfOfDay } from '@/lib/time';
 import { shortKey } from '@/lib/notifications-core';
 import { nextActiveAfter } from '@/lib/stages';
@@ -25,7 +25,7 @@ import type { RelayClient } from '../relay/client';
 import { notify, stewardIds } from './notifications';
 import { relaySettled } from './relay-push';
 import { addTeamMember } from './teams';
-import { assign, changeStatus, createItemTx, relayArchive, relayRename, relayRestart, updateFields, type ChangeActor } from './work-items';
+import { addFeedback, assign, changeStatus, createItemTx, relayArchive, relayRename, relayRestart, updateFields, type ChangeActor } from './work-items';
 
 /**
  * Pull the journey relay's ledger into the dashboard. The relay feeds creation (who holds a journey, its Creation stage, its approvals);
@@ -44,6 +44,11 @@ import { assign, changeStatus, createItemTx, relayArchive, relayRename, relayRes
  */
 const JOURNEY = 'journey-applet';
 const ACTOR: ChangeActor = { userId: null, ctx: null, source: 'RELAY' };
+/**
+ * The dashboard's own decision in a sync, not an echo of the relay's word: corrections set on the relay after the review go to the
+ * developer here, and the relay is to hold ready from content. The relay copies a status move unless its source is the relay.
+ */
+const DASHBOARD_ACTOR: ChangeActor = { userId: null, ctx: null, source: 'SYSTEM' };
 const FULL_EVERY_MS = 24 * 3600_000;
 const FEED_PAGES = 20;
 const FEED_LIMIT = 500;
@@ -541,26 +546,36 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
       const lastHere = await db.workItemEvent.findFirst({ where: { itemId: item.id, type: 'STATUS_CHANGED', source: 'APP' }, orderBy: { at: 'desc' }, select: { at: true } });
       const moves = reviewMoves(item.status, publish, lastHere?.at ?? null);
       let status = item.status;
+      // Moved to the developer in this run: the relay is told with this run's push, so it is not out of step yet.
+      let toldRelay = false;
       if (moves.length) {
         const from = item.status;
         status = moves[moves.length - 1];
         const closing = publish.status === 'ready_from_content';
         const corrections = publish.status === 'corrections_wip';
-        const note = closing ? 'Ready from content on the relay' : corrections ? 'Corrections asked on the relay' : 'Up for review on the relay';
+        // Corrections after the review: the developer's (Design changes asked).
+        const toDeveloper = corrections && status === DEVELOPER_FIX_STAGE;
+        const note = closing ? 'Ready from content on the relay' : toDeveloper ? TO_DEVELOPER_NOTE : corrections ? 'Corrections asked on the relay' : 'Up for review on the relay';
         // A closed review is handed on at once (design standardization): a dry run names that stage too.
         const hand = mod.developerHandoff;
         if (dryRun && hand && status === hand.after) status = nextActiveAfter(mod.statuses, hand.after) ?? status;
         if (!dryRun) {
           // A review that ends (or asks for changes) on the relay was submitted when the creator first called it up for review there.
           const firstUp = events.find(e => e.kind === 'publish' && e.what === 'up_for_review' && publish.at && e.at <= publish.at)?.at ?? publish.at;
-          for (const to of moves) await changeStatus(ACTOR, item.id, to, { at: await inOrder(item.id, (closing || corrections) && SUBMIT_MOVES.has(to) ? firstUp : publish.at), note });
+          // The move to the developer is dated just after the relay's status, so the relay reads it as the later word.
+          for (const to of moves) await changeStatus(toDeveloper ? DASHBOARD_ACTOR : ACTOR, item.id, to, { at: await inOrder(item.id, toDeveloper ? new Date(publish.at!.getTime() + 1) : (closing || corrections) && SUBMIT_MOVES.has(to) ? firstUp : publish.at), note });
           // Closing hands it on to design standardization; a paused or skipped stage may land it elsewhere.
           const now = await db.workItem.findUniqueOrThrow({ where: { id: item.id }, select: { status: true, developerId: true } });
           status = now.status;
           const { id, ownerId, title } = item;
           const href = `/w/${JOURNEY}/${id}`;
-          // Closed → the developer; corrections → the creator, or after the design the developer; submitted → the reviewer.
-          const toDeveloper = corrections && status === DEVELOPER_FIX_STAGE;
+          // What the relay asked for goes to the developer as a ticket: the relay's note, from the person who set it there.
+          if (toDeveloper && meta.publishNote) {
+            const by = meta.publishBy ? await db.user.findFirst({ where: { email: { equals: meta.publishBy, mode: 'insensitive' } }, select: { id: true } }) : null;
+            const said = `${meta.publishNote}\n\nSet on the relay${meta.publishBy ? ` by ${meta.publishBy}` : ''}.`;
+            await addFeedback({ userId: by && by.id !== now.developerId ? by.id : null, ctx: null, source: 'SYSTEM' }, id, { title: RELAY_TICKET_TITLE, body: said, toId: now.developerId ?? undefined });
+          }
+          // Closed → the developer; corrections → the creator, or after the review the developer; submitted → the reviewer.
           const tell = closing || toDeveloper ? now.developerId : corrections ? item.assigneeId : ownerId;
           // Back to the developer with no developer on the journey: the chapter's stewards are told.
           if (toDeveloper && !tell) {
@@ -586,6 +601,7 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
           }
           item = { ...item, status };
           byKey.set(a.key, item);
+          toldRelay = toDeveloper;
         }
         report.reviewMoves.push({ key: a.key, from: statusDef(mod, from).label, to: statusDef(mod, status).label });
       }
@@ -613,7 +629,7 @@ export async function syncRelay(client: RelayClient, opts: { dryRun?: boolean; k
           byKey.set(a.key, item);
         }
       }
-      const text = relayMismatch(status, journeyPart(mod, status), publish.status);
+      const text = toldRelay ? null : relayMismatch(status, journeyPart(mod, status), publish.status);
       // Not a flag when the stage here changed after the relay's status and the relay has been told (its dashboard log holds it).
       return text && !(await relaySettled(item.id, publish.at)) ? text : null;
     }

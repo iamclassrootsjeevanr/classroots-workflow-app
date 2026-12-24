@@ -40,6 +40,7 @@ async function context(): Promise<PushContext> {
       }
     },
     emailByName,
+    relayStatus: s => mod.statuses.find(x => x.key === s)?.sideOf ?? null,
   };
 }
 
