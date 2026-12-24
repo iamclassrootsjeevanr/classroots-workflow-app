@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appletFixesText, relayMismatch, relayStageLabel, reopenFollow, reopenLine, reopenStanding, reviewMoves, developerCorrects } from '@/lib/relay-review';
+import { appletFixesText, relayMismatch, relayStageLabel, reopenFollow, reopenLine, reopenStanding, reviewMoves } from '@/lib/relay-review';
 import { parseStatus, parseStatusMeta } from '@/lib/relay-map';
 import { applyStageConfig } from '@/lib/stages';
 import { journeyApplet, journeyPart } from '@/modules/journey-applet/definition';
@@ -238,32 +238,14 @@ describe('review dates from the relay, for a journey past its review with none (
 });
 
 describe('corrections asked on the relay after the design: the developer has them', () => {
-  const closed = new Date('2026-11-16T09:20:00Z');
-  const fix = { status: 'corrections_wip', at: new Date('2026-12-18T13:01:00Z') };
-  it('is the developer\'s in Design standardization, when the relay asked after the review was closed', () => {
-    expect(developerCorrects('design_standardization', fix, closed)).toBe(true);
-    expect(developerCorrects('design_standardization', { ...fix, at: new Date('2026-11-11T14:24:00Z') }, closed)).toBe(false);
-    expect(developerCorrects('design_standardization', fix, null)).toBe(false);
-    expect(developerCorrects('last_look', fix, closed)).toBe(false);
-    expect(developerCorrects('design_standardization', { ...fix, status: 'ready_from_content' }, closed)).toBe(false);
-    expect(developerCorrects('design_standardization', null, closed)).toBe(false);
-  });
-  it('holds through the developer\'s loop: the last look and the design check of a fix finished after the relay asked', () => {
-    const doneAfter = new Date('2026-12-24T06:00:00Z');
-    const doneBefore = new Date('2026-11-26T12:00:00Z');
-    for (const s of ['last_look', 'design_check']) {
-      expect(developerCorrects(s, fix, closed, doneAfter), s).toBe(true);
-      expect(developerCorrects(s, fix, closed, doneBefore), s).toBe(false); // the relay asked after that Design done: the journey goes back
-      expect(developerCorrects(s, fix, closed, null), s).toBe(false);
-    }
-    // After Design approved the loop is over: the relay must be told.
-    for (const s of ['video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done', 'closed', 'changes_asked']) expect(developerCorrects(s, fix, closed, doneAfter), s).toBe(false);
-  });
-  it('is not out of step while the developer\'s loop has it', () => {
-    expect(relayMismatch('design_standardization', 'after', 'corrections_wip', null, true)).toBeNull();
-    expect(relayMismatch('last_look', 'after', 'corrections_wip', null, true)).toBeNull();
-    expect(relayMismatch('design_standardization', 'after', 'corrections_wip')).toBe('Review closed here, still in corrections on the relay. Set the relay status: ready from content.');
-    expect(relayMismatch('last_look', 'after', 'corrections_wip')).toBe('Review closed here, still in corrections on the relay. Set the relay status: ready from content.');
+  const LOOP_LINE = "In corrections on the relay; here the developer has it, after ready from content. A developer's correction does not go on the relay. Set the relay status: ready from content.";
+  it('the developer\'s loop is after ready from content: corrections on the relay are out of step there', () => {
+    for (const s of ['design_standardization', 'last_look', 'design_check']) expect(relayMismatch(s, journeyPart(journeyApplet, s), 'corrections_wip'), s).toBe(LOOP_LINE);
+    for (const s of ['video_replacement', 'uat_to_prod', 'published_prod', 'user_testing_qa', 'done']) expect(relayMismatch(s, journeyPart(journeyApplet, s), 'corrections_wip'), s).toBe('Review closed here, still in corrections on the relay. Set the relay status: ready from content.');
+    // The relay's word for the loop is ready from content: in step.
+    for (const s of ['design_standardization', 'last_look', 'design_check']) expect(relayMismatch(s, journeyPart(journeyApplet, s), 'ready_from_content'), s).toBeNull();
+    // A correction given to the creator is corrections on the relay: in step.
+    expect(relayMismatch('changes_asked', 'changes', 'corrections_wip')).toBeNull();
   });
   it('is the developer\'s loop, not the creator\'s: no move from the loop goes to the creator', () => {
     for (const s of ['design_standardization', 'last_look', 'design_check']) expect(journeyApplet.transitions.filter(x => x.from === s && x.to === 'changes_asked'), s).toEqual([]);
